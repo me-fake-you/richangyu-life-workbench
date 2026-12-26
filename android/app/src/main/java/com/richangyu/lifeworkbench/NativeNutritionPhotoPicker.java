@@ -6,7 +6,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
-import android.media.ExifInterface;
+import androidx.exifinterface.media.ExifInterface;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +33,10 @@ final class NativeNutritionPhotoPicker {
         final byte[] jpeg;
         final String base64;
         final Bitmap preview;
+        static Photo fromPending(byte[] bytes) {
+            if (!WorkbenchNutritionPhotoPolicy.validJpeg(bytes)) throw new IllegalArgumentException("Invalid pending JPEG");
+            return new Photo(bytes, null);
+        }
         private Photo(byte[] jpeg, Bitmap preview) {
             this.jpeg = jpeg; this.preview = preview;
             this.base64 = Base64.encodeToString(jpeg, Base64.NO_WRAP);
@@ -71,7 +75,7 @@ final class NativeNutritionPhotoPicker {
             }
         } catch (Exception ignored) {
             releaseCapture(true);
-            finish(null, useCamera ? "\u65e0\u6cd5\u6253\u5f00\u7cfb\u7edf\u76f8\u673a\uff0c\u8bf7\u4f7f\u7528\u76f8\u518c\u6216\u624b\u52a8\u8bb0\u9910\u3002" : "\u65e0\u6cd5\u6253\u5f00\u56fe\u7247\u9009\u62e9\u5668\uff0c\u8bf7\u4f7f\u7528\u62cd\u7167\u6216\u624b\u52a8\u8bb0\u9910\u3002");
+            finish(null, useCamera ? "\u65e0\u6cd5\u6253\u5f00\u7cfb\u7edf\u76f8\u673a\uff0c\u8bf7\u4f7f\u7528\u76f8\u518c\u3002" : "\u65e0\u6cd5\u6253\u5f00\u56fe\u7247\u9009\u62e9\u5668\uff0c\u8bf7\u4f7f\u7528\u62cd\u7167\u3002");
         }
     }
     private File temporary(String extension) throws IOException {
@@ -132,7 +136,7 @@ final class NativeNutritionPhotoPicker {
                 }
                 photo = normalize(file);
             } catch (Exception | OutOfMemoryError ignored) {
-                error = "\u56fe\u7247\u65e0\u6cd5\u5904\u7406\uff1a\u8bf7\u9009\u4e0d\u8d85\u8fc7 12MB \u7684 JPEG\u3001PNG\u3001WebP \u6216\u8bbe\u5907\u652f\u6301\u7684 HEIC \u56fe\u7247\uff0c\u6216\u6539\u7528\u624b\u52a8\u8bb0\u9910\u3002\u672a\u4e0a\u4f20\u7167\u7247\u3002";
+                error = "\u56fe\u7247\u65e0\u6cd5\u5904\u7406\uff1a\u8bf7\u9009\u4e0d\u8d85\u8fc7 12MB \u7684 JPEG\u3001PNG\u3001WebP \u6216\u8bbe\u5907\u652f\u6301\u7684 HEIC \u56fe\u7247\u3002\u672a\u4e0a\u4f20\u7167\u7247\u3002";
             } finally {
                 // Delete only the temporary file allocated for this selection, never the source album URI.
                 if (file != null) file.delete();

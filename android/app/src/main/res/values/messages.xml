@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_account_changed">账号状态已变化，请返回工作台并重新打开 AI。</string>
+    <string name="ai_fresh">范围已读取</string>
+    <string name="ai_loading">正在读取 AI 状态和可选择日程…</string>
+    <string name="ai_no_reference">本次不引用日程</string>
+    <string name="ai_no_reply">没有收到有效 AI 回复。输入保留，稍后重试。</string>
+    <string name="ai_pick">选择日程（已选 %1$d / 8 项）</string>
+    <string name="ai_reference_count">已同意引用 %1$d / 8 项</string>
+    <string name="ai_sources">%1$s · %2$s</string>
+    <string name="ai_stale">日程范围需刷新</string>
+    <string name="ai_thinking">AI 正在整理，没有保存任何数据。请稍等…</string>
+    <string name="calendar_invalid">\n另有 %1$d 条源安排时间异常，需在工作台核对。</string>
+    <string name="calendar_limits">单次安排与已生成的重复日程实例。过去的安排也可查看，未生成的重复历史不在本页，不能据此判断空闲。%1$s</string>
+    <string name="calendar_partial">%1$s · 已读部分</string>
+    <string name="calendar_segments">%1$s · 已读取 %2$d 段</string>
+    <string name="calendar_week">%1$s 至 %2$s · 北京时间</string>
+    <string name="feature_hits">找到 %1$d 项 · App 内 %2$d 项 · 网页版 %3$d 项</string>
+    <string name="filter_records">显示 %1$d / %2$d 条已同步记录 · %3$s · 北京时间</string>
+    <string name="filter_schedule">显示 %1$d / %2$d 条已同步日程 · %3$s · 北京时间</string>
+    <string name="just_now">刚刚</string>
+    <string name="life_read">上次读取：%1$s%2$s\n关闭页面后清除本次列表，不缓存云端正文。</string>
+    <string name="life_time">发生时间：%1$s</string>
+    <string name="life_time_error">请重新选择已发生的时间（2000 年至今）</string>
+    <string name="life_truncated">\n部分列表达到显示上限，其余内容请在网页版查看。</string>
+    <string name="management_choices_limit">\n引用选项达到上限，未列出的新关联请先在网页版处理。</string>
+    <string name="management_count">云端共 %1$d 项 · 第 %2$d 页 · 本页 %3$d 项</string>
+    <string name="management_date">请选择 2000 至 2100 年的时间</string>
+    <string name="management_page_limit">\n已到分页显示上限，其余内容请在网页版查看。</string>
+    <string name="management_read">上次读取：%1$s\n%2$s%3$s%4$s</string>
+    <string name="meal_time">用餐时间：%1$s</string>
+    <string name="photo_size">本地预览 · 已压缩为 JPEG，已去除原文件元数据 · %1$d KB · 尚未上传</string>
+    <string name="reading_image_bytes">已读取 %1$d / %2$d 字节</string>
+    <string name="schedule_start">开始：%1$s</string>
+    <string name="schedule_end">结束：%1$s</string>
+    <string name="task_hits">本次读取 %1$d 项，筛选显示 %2$d 项</string>
+    <string name="task_limited">\n只显示排序后的前 100 项，其余任务请在网页版查看。</string>
+    <string name="task_online">支持确认保存任务，不缓存离线列表。</string>
+    <string name="task_read">读取成功：%1$s%2$s\n%3$s</string>
+    <string name="task_read_only">服务暂不支持任务编辑，请先升级工作台。</string>
+    <string name="work_rejected">未保存：%1$s。请重新同步后核对。</string>
+</resources>

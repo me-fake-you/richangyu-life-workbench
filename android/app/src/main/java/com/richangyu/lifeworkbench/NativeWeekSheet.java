@@ -230,9 +230,8 @@ final class NativeWeekSheet {
         if(closed || days==null) return;
         updateStatus(); days.removeAllViews(); timeline.removeAllViews();
         long start=WorkbenchCalendarPolicy.start(from);
-        range.setText(date(start,"M\u6708d\u65e5")+" \u81f3 "+date(start+6*WorkbenchCalendarPolicy.DAY,"M\u6708d\u65e5")+" \u00b7 \u5317\u4eac\u65f6\u95f4");
-        coverage.setText("\u5355\u6b21\u5b89\u6392\u4e0e\u5df2\u751f\u6210\u7684\u91cd\u590d\u65e5\u7a0b\u5b9e\u4f8b\u3002\u8fc7\u53bb\u7684\u5b89\u6392\u4e5f\u53ef\u67e5\u770b\uff1b\u672a\u751f\u6210\u7684\u91cd\u590d\u5386\u53f2\u4e0d\u5728\u672c\u9875\uff0c\u4e0d\u80fd\u636e\u6b64\u5224\u65ad\u7a7a\u95f2\u3002"
-            +(snapshot!=null && snapshot.invalidTemplates>0 ? "\n\u53e6\u6709 "+snapshot.invalidTemplates+" \u6761\u6e90\u5b89\u6392\u65f6\u95f4\u5f02\u5e38\uff0c\u9700\u5728\u5de5\u4f5c\u53f0\u6838\u5bf9\u3002" : ""));
+        range.setText(range.getContext().getString(R.string.calendar_week, date(start,"M月d日"), date(start + 6 * WorkbenchCalendarPolicy.DAY,"M月d日")));
+        coverage.setText(coverage.getContext().getString(R.string.calendar_limits, snapshot!=null && snapshot.invalidTemplates>0 ? activity.getString(R.string.calendar_invalid, snapshot.invalidTemplates) : ""));
         for(int i=0;i<7;i++) {
             final int day=i;
             int count=snapshot==null ? 0 : snapshot.day(i).size();
@@ -244,7 +243,7 @@ final class NativeWeekSheet {
             button.setOnClickListener(v->{if(!sameScope()){close();return;} selectedDay=day;visibleCount=100;render();});
             days.addView(button,new LinearLayout.LayoutParams(dp(activity.getResources().getConfiguration().fontScale>1.2f ? 110 : 86),-2));
         }
-        summary.setText(date(start+selectedDay*WorkbenchCalendarPolicy.DAY,"M\u6708d\u65e5 EEEE")+" \u00b7 \u5df2\u8bfb\u90e8\u5206");
+        summary.setText(summary.getContext().getString(R.string.calendar_partial, date(start + selectedDay * WorkbenchCalendarPolicy.DAY,"M月d日 EEEE")));
         if(snapshot==null) { timeline.addView(label("\u5c1a\u65e0\u53ef\u5c55\u793a\u7684\u5df2\u8bfb\u6570\u636e\u3002",14,NativeUi.MUTED,false)); return; }
         List<WorkbenchCalendarPolicy.Entry> entries=snapshot.day(selectedDay);
         if(entries.isEmpty()) timeline.addView(label(snapshot.complete()

@@ -16,7 +16,7 @@ final class NativeDraftStore {
     String scope() { return scope; }
     JSONArray list() {
         if(scope.isEmpty()) return new JSONArray();
-        try { return new JSONArray(prefs.getString("drafts:"+scope,"[]")); }
+        try { return new JSONArray(NativeProtectedStorage.read(prefs,"drafts:"+scope,"drafts","[]")); }
         catch(Exception ignored) { throw new IllegalStateException("\u672c\u673a\u8349\u7a3f\u65e0\u6cd5\u8bfb\u53d6\uff0c\u4e0d\u4f1a\u7528\u7a7a\u5217\u8868\u8986\u76d6\u3002"); }
     }
     JSONObject add(JSONObject payload) throws Exception {
@@ -46,6 +46,6 @@ final class NativeDraftStore {
         persist(next);
     }
     private void persist(JSONArray rows) {
-        if(!prefs.edit().putString("drafts:"+scope,rows.toString()).commit())throw new IllegalStateException("\u672c\u673a\u8349\u7a3f\u4fdd\u5b58\u5931\u8d25\uff0c\u5c1a\u672a\u8054\u7f51\u63d0\u4ea4\u3002");
+        if(!NativeProtectedStorage.write(prefs,"drafts:"+scope,"drafts",rows.toString()))throw new IllegalStateException("\u672c\u673a\u8349\u7a3f\u4fdd\u5b58\u5931\u8d25\uff0c\u5c1a\u672a\u8054\u7f51\u63d0\u4ea4\u3002");
     }
 }

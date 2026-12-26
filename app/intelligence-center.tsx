@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import {
   BellRing,
   BookOpenCheck,
@@ -59,7 +61,7 @@ function FeedArtwork({
       }`}
     >
       {item.imageUrl && !failed ? (
-        <img
+        <Image unoptimized width={640} height={480}
           src={`/api/intelligence/image?id=${encodeURIComponent(item.id)}`}
           alt=""
           loading="lazy"

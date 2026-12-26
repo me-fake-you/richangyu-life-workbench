@@ -19,17 +19,21 @@ interface D1Database {
 }
 
 interface R2PutOptions {
+  onlyIf?: { etagDoesNotMatch?: string; etagMatches?: string };
   httpMetadata?: { contentType?: string };
   customMetadata?: Record<string, string>;
 }
 
 interface R2ObjectBody {
+  size: number;
+  etag: string;
   body: ReadableStream;
   httpEtag?: string;
   writeHttpMetadata(headers: Headers): void;
 }
 
 interface R2Bucket {
+  head(key: string): Promise<{ size:number;etag:string;customMetadata?:Record<string,string> } | null>;
   put(
     key: string,
     value: ArrayBuffer | ReadableStream,

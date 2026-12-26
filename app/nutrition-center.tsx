@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import {
   Camera,
   ChevronLeft,
@@ -195,6 +197,7 @@ export function NutritionCenter({
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [manual, setManual] = useState(false);
+  const [mealError, setMealError] = useState("");
   const [lastEstimate, setLastEstimate] = useState<{
     summary: string;
     provider: string;
@@ -290,9 +293,12 @@ export function NutritionCenter({
 
   async function saveMeal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+    setMealError("");
     setSaving(true);
     try {
       const form = new FormData(event.currentTarget);
+      form.set("estimateMode", manual ? "manual" : "estimate");
       if (photo) form.set("photo", photo);
       const response = await fetch("/api/nutrition", {
         method: "POST",
@@ -320,7 +326,9 @@ export function NutritionCenter({
           : "餐食已记录；使用文字、食物记忆或手动值，不代表照片识别成功。",
       );
     } catch (error) {
-      onNotice(error instanceof Error ? error.message : "保存餐食失败。");
+      const message = error instanceof Error ? error.message : "保存餐食失败。";
+      setMealError(message);
+      onNotice(message);
     } finally {
       setSaving(false);
     }
@@ -486,7 +494,7 @@ export function NutritionCenter({
       </section>
 
       <div className="nutrition-datebar">
-        <button onClick={() => setSelectedDate(addDays(selectedDate, -1))}>
+        <button aria-label="查看前一天饮食" onClick={() => setSelectedDate(addDays(selectedDate, -1))}>
           <ChevronLeft size={17} />
         </button>
         <div>
@@ -503,6 +511,7 @@ export function NutritionCenter({
           </span>
         </div>
         <button
+          aria-label="查看后一天饮食"
           onClick={() => setSelectedDate(addDays(selectedDate, 1))}
           disabled={dateKey(selectedDate) === dateKey(new Date())}
         >
@@ -557,7 +566,7 @@ export function NutritionCenter({
         <article className="water-card">
           <Droplets size={24} />
           <strong>{waterGlasses}/{data.settings.waterTarget}</strong>
-          <span>今日饮水（杯）</span>
+          <span>{dateKey(selectedDate) === dateKey(new Date()) ? "今日饮水（杯）" : "当天饮水（杯）"}</span>
           <button onClick={addWater}>
             <Plus size={14} /> 喝一杯
           </button>
@@ -591,7 +600,7 @@ export function NutritionCenter({
           <header>
             <div>
               <span className="eyebrow">MEAL TIMELINE</span>
-              <h2>今天吃了什么</h2>
+              <h2>{dateKey(selectedDate) === dateKey(new Date()) ? "今天吃了什么" : "这一天吃了什么"}</h2>
             </div>
             <em>{dayMeals.length} 餐</em>
           </header>
@@ -622,7 +631,7 @@ export function NutritionCenter({
                     )}
                   </header>
                   {meal.photos[0] && (
-                    <img
+                    <Image unoptimized width={640} height={480}
                       src={meal.photos[0].url}
                       alt={meal.photos[0].filename}
                       loading="lazy"
@@ -761,7 +770,7 @@ export function NutritionCenter({
               </div>
               <label className={`meal-photo-drop ${preview ? "has-photo" : ""}`}>
                 {preview ? (
-                  <img src={preview} alt="餐食照片预览" />
+                  <Image unoptimized width={640} height={480} src={preview} alt="餐食照片预览" />
                 ) : (
                   <>
                     <Camera size={27} />
@@ -815,7 +824,7 @@ export function NutritionCenter({
                 <div className="manual-nutrition-grid">
                   <label>
                     <span>热量 kcal</span>
-                    <input name="calories" type="number" min="0" />
+                    <input name="calories" type="number" min="0" max="100000" step="any" required />
                   </label>
                   <label>
                     <span>蛋白质 g</span>
@@ -831,6 +840,8 @@ export function NutritionCenter({
                   </label>
                 </div>
               )}
+              {manual && <p>手动模式不会调用图片 AI；热量可以填写 0，但不能留空。</p>}
+              {mealError && <p className="form-flow-error" role="alert">{mealError}</p>}
               <div className="modal-actions">
                 <button
                   type="button"
@@ -845,7 +856,7 @@ export function NutritionCenter({
                   ) : (
                     <Sparkles size={16} />
                   )}
-                  {saving ? "正在识别与估算…" : "保存并估算营养"}
+                  {saving ? (manual ? "正在保存…" : "正在识别与估算…") : (manual ? "保存手动营养数据" : "保存并估算营养")}
                 </button>
               </div>
             </form>

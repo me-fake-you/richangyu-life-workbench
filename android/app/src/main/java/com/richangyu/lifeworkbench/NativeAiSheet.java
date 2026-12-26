@@ -358,7 +358,7 @@ final class NativeAiSheet {
     private void fetchStatus() {
         if (busy || closed || !sessionMatches()) return;
         final int revision = ++statusRevision;
-        ready = false; setBusy(true); status.setText("\u6b63\u5728\u8bfb\u53d6 AI \u72b6\u6001\u548c\u53ef\u9009\u62e9\u65e5\u7a0b\u2026");
+        ready = false; setBusy(true); status.setText(R.string.ai_loading);
         bridge.request("/api/assistant?days=" + days, null, envelope -> {
             if (closed || revision != statusRevision || !sessionMatches()) return;
             setBusy(false);
@@ -471,7 +471,7 @@ final class NativeAiSheet {
         else { put(payload, "history", history); put(payload, "captureSource", pendingSource); }
         undoReceipt=null;undo=null;
         draft = null; saved = false; previewBox.removeAllViews(); previewBox.setVisibility(View.GONE); confirm = null; discard = null; expiry = null;
-        setBusy(true); status.setText("AI \u6b63\u5728\u6574\u7406\uff0c\u6ca1\u6709\u4fdd\u5b58\u4efb\u4f55\u6570\u636e\u3002\u8bf7\u7a0d\u7b49\u2026");
+        setBusy(true); status.setText(R.string.ai_thinking);
         finance.setChecked(false);
         bridge.request("/api/assistant", payload, envelope -> {
             if (closed || !sessionMatches()) return;
@@ -671,7 +671,7 @@ final class NativeAiSheet {
             return result;
         } catch (Exception ignored) {
             if (saveRequest) unknownSave();
-            else status.setText("\u6ca1\u6709\u6536\u5230\u6709\u6548 AI \u56de\u590d\u3002\u8f93\u5165\u4fdd\u7559\uff0c\u7a0d\u540e\u91cd\u8bd5\u3002");
+            else status.setText(R.string.ai_no_reply);
             return null;
         }
     }
@@ -685,12 +685,11 @@ final class NativeAiSheet {
         boolean planning=mode.getCheckedRadioButtonId()==planId;
         planWorkspace.setVisibility(planning?View.VISIBLE:View.GONE);
         boolean referenceFresh=WorkbenchPlanReviewPolicy.contextFresh(choicesReadElapsed,SystemClock.elapsedRealtime());
-        referenceStatus.setText((calendar.isChecked()?"\u5df2\u540c\u610f\u5f15\u7528 "+selected.size()+" / 8 \u9879":"\u672c\u6b21\u4e0d\u5f15\u7528\u65e5\u7a0b")
-            +(referenceFresh?"\uff1b\u8303\u56f4\u5df2\u8bfb\u53d6":"\uff1b\u65e5\u7a0b\u8303\u56f4\u9700\u5237\u65b0"));
+        referenceStatus.setText(referenceStatus.getContext().getString(R.string.ai_sources, calendar.isChecked() ? activity.getString(R.string.ai_reference_count, selected.size()) : activity.getString(R.string.ai_no_reference), referenceFresh ? activity.getString(R.string.ai_fresh) : activity.getString(R.string.ai_stale)));
         planChoose.setEnabled(!busy&&!draftPending()&&ready&&scoped);
         clearContext.setEnabled(!busy&&!draftPending());
         if(planReviewed!=null)planReviewed.setEnabled(!busy&&!saved&&scoped);
-        if(!scoped&&status!=null)status.setText("\u8d26\u53f7\u72b6\u6001\u5df2\u53d8\u5316\uff0c\u8bf7\u8fd4\u56de\u5de5\u4f5c\u53f0\u5e76\u91cd\u65b0\u6253\u5f00 AI\u3002");
+        if(!scoped&&status!=null)status.setText(R.string.ai_account_changed);
         if(planValidation!=null&&draft!=null&&planDraft&&!saved){
             List<String> live=WorkbenchPlanReviewPolicy.problems(reviewOperations,generatedReferences,generatedEditable,System.currentTimeMillis());
             JSONArray warnings=draft.optJSONArray("warnings");
@@ -715,7 +714,7 @@ final class NativeAiSheet {
         finance.setEnabled(!busy);
         calendar.setEnabled(!busy && !pending);
         choose.setEnabled(!busy && !pending && ready && calendar.isChecked());
-        choose.setText("\u9009\u62e9\u65e5\u7a0b\uff08\u5df2\u9009 " + selected.size() + " / 8 \u9879\uff09");
+        choose.setText(choose.getContext().getString(R.string.ai_pick, selected.size()));
         range.setEnabled(!busy && !pending);
         for (int i = 0; i < mode.getChildCount(); i++) mode.getChildAt(i).setEnabled(!busy && !pending);
         if (confirm != null) { confirm.setEnabled(!busy && canSave()); confirm.setText(saved ? "\u5df2\u4fdd\u5b58\uff0c\u4e0d\u91cd\u590d\u6dfb\u52a0" : planDraft ? "\u786e\u8ba4\u4fdd\u5b58\u8fd9\u4efd\u8ba1\u5212" : "\u786e\u8ba4\u6dfb\u52a0\u5230\u5de5\u4f5c\u53f0"); }

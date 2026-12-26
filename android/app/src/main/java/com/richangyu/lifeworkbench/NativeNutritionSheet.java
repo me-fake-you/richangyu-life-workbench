@@ -68,7 +68,9 @@ final class NativeNutritionSheet {
     }
     private boolean unknown() { return hasUnknownSave(activity, origin); }
     private void markUnknown(boolean value) {
-        preferences.edit().putBoolean("nutrition_unknown:" + origin, value).commit();
+        if (!preferences.edit().putBoolean("nutrition_unknown:" + origin, value).commit()) {
+            android.widget.Toast.makeText(activity, "本机状态保存失败，请先同步核对餐食。", android.widget.Toast.LENGTH_LONG).show();
+        }
         if (value) verifiedUnknown = false;
     }
     boolean isBusy() { return loading || writing || pickingPhoto || checkingVision; }
@@ -397,9 +399,9 @@ final class NativeNutritionSheet {
         Button time = button("", false, () -> new TimePickerDialog(activity, (view, hour, minute) -> {
             eaten.set(Calendar.HOUR_OF_DAY,hour); eaten.set(Calendar.MINUTE,minute);
             if(editor!=null) { Button current=(Button)form.findViewWithTag("meal-time");
-                if(current!=null)current.setText("\u7528\u9910\u65f6\u95f4\uff1a"+new SimpleDateFormat("M\u6708d\u65e5 HH:mm",Locale.CHINA).format(eaten.getTime())); }
+                if(current!=null)current.setText(current.getContext().getString(R.string.meal_time, new SimpleDateFormat("M月d日 HH:mm",Locale.CHINA).format(eaten.getTime()))); }
         }, eaten.get(Calendar.HOUR_OF_DAY), eaten.get(Calendar.MINUTE), true).show());
-        time.setTag("meal-time"); time.setText("\u7528\u9910\u65f6\u95f4\uff1a"+new SimpleDateFormat("M\u6708d\u65e5 HH:mm",Locale.CHINA).format(eaten.getTime()));
+        time.setTag("meal-time"); time.setText(time.getContext().getString(R.string.meal_time, new SimpleDateFormat("M月d日 HH:mm",Locale.CHINA).format(eaten.getTime())));
         time.setEnabled(!correcting); form.addView(time);
         CheckBox manual = new CheckBox(activity);
         manual.setText(correcting ? "\u624b\u52a8\u4fee\u6b63\u8425\u517b\u503c" : "\u624b\u52a8\u586b\u5199\u8425\u517b\u503c\uff08\u4e0d\u52fe\u9009\uff1a\u7167\u7247\u4f18\u5148\uff0c\u5426\u5219\u6587\u5b57\u4f30\u7b97\uff09");
@@ -451,7 +453,7 @@ final class NativeNutritionSheet {
                     preview.setImageBitmap(selectedPhoto.preview); preview.setVisibility(android.view.View.VISIBLE);
                     remove.setVisibility(android.view.View.VISIBLE); manual.setChecked(false);
                     current.getButton(AlertDialog.BUTTON_POSITIVE).setText("\u4fdd\u5b58\u5e76\u4e0a\u4f20\u7167\u7247");
-                    photoStatus.setText("\u672c\u5730\u9884\u89c8 \u00b7 \u5df2\u538b\u7f29\u4e3a JPEG\uff0c\u5df2\u53bb\u9664\u539f\u6587\u4ef6\u5143\u6570\u636e \u00b7 " + ((selectedPhoto.jpeg.length + 1023) / 1024) + "KB \u00b7 \u5c1a\u672a\u4e0a\u4f20");
+                    photoStatus.setText(photoStatus.getContext().getString(R.string.photo_size, (selectedPhoto.jpeg.length + 1023) / 1024));
                 } else if (failure != null) {
                     photoStatus.setText(failure); notice(failure);
                 } else {
@@ -518,16 +520,16 @@ final class NativeNutritionSheet {
 
     private void saveCommonMeal(JSONObject template) throws Exception {
         String scope=host.accountScope();if(scope.isEmpty()||template.optString("note").isEmpty())throw new IllegalArgumentException();
-        JSONArray old=new JSONArray(preferences.getString("meal_templates:"+scope,"[]")),next=new JSONArray();
+        JSONArray old=new JSONArray(NativeProtectedStorage.read(preferences,"meal_templates:"+scope,"meal","[]")),next=new JSONArray();
         for(int i=Math.max(0,old.length()-19);i<old.length();i++)next.put(old.getJSONObject(i));
         next.put(template);
-        if(!preferences.edit().putString("meal_templates:"+scope,next.toString()).commit())throw new IllegalStateException();
+        if(!NativeProtectedStorage.write(preferences,"meal_templates:"+scope,"meal",next.toString()))throw new IllegalStateException();
         notice("\u5e38\u5403\u6a21\u677f\u5df2\u5b58\u5728\u672c\u673a\uff0c\u5c1a\u672a\u4fdd\u5b58\u4e00\u9910\u6216\u4e0a\u4f20\u7167\u7247");
     }
     private void showCommonMeals() {
         if(!canWrite())return;
         try{
-            JSONArray rows=new JSONArray(preferences.getString("meal_templates:"+host.accountScope(),"[]"));
+            JSONArray rows=new JSONArray(NativeProtectedStorage.read(preferences,"meal_templates:"+host.accountScope(),"meal","[]"));
             if(rows.length()==0){notice("\u5728\u8bb0\u4e00\u9910\u65f6\u586b\u597d\u8425\u517b\u503c\uff0c\u70b9\u201c\u5b58\u4e3a\u5e38\u5403\u201d");return;}
             String[] names=new String[rows.length()];
             for(int i=0;i<names.length;i++)names[i]=rows.getJSONObject(i).optString("note")+" · "+amount(rows.getJSONObject(i).optDouble("estimatedCalories"))+" kcal";

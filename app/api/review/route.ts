@@ -83,7 +83,7 @@ function parseOptions(source: URLSearchParams | JsonObject): ReviewOptions {
   };
 }
 
-async function buildReview(DB: D1Database, options: ReviewOptions) {
+export async function buildReview(DB: D1Database, options: ReviewOptions) {
   const startAt = boundary(options.startDate, options.timezoneOffset);
   const endAt = boundary(options.endDate, options.timezoneOffset, true);
   const [

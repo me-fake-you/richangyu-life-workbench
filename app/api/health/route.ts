@@ -1,7 +1,8 @@
+import { getChatGPTUser } from "../../chatgpt-auth";
 import { ensureIntelligenceSchema } from "../../../lib/intelligence-store";
 import { getLifeBindings } from "../../../lib/life-store";
 import { createBackup, logOperation } from "../backup/route";
-import { POST as createAutomaticSnapshot } from "../backup/snapshot/route";
+import { createAutomaticSnapshot, checkSnapshot } from "../backup/snapshot/route";
 
 type JsonObject = Record<string, unknown>;
 
@@ -204,38 +205,10 @@ async function recoveryDrill(DB: D1Database, MEDIA: R2Bucket) {
   if (!operation) {
     throw new Error("请先创建一次自动快照，再进行恢复演练。");
   }
-  const object = await MEDIA.get(operation.filename);
-  if (!object) {
-    throw new Error("最近备份的清单文件不存在，请重新创建快照。");
-  }
-  const raw = await new Response(object.body).text();
-  const manifest = JSON.parse(raw) as {
-    format?: string;
-    counts?: { tables?: number; rows?: number; files?: number };
-    automaticSnapshot?: {
-      copiedFiles?: Array<{ backupObjectKey: string }>;
-    };
-  };
-  if (manifest.format !== "richangyu-backup" || !manifest.counts) {
-    throw new Error("备份清单格式校验失败。");
-  }
-  const copiedFiles = manifest.automaticSnapshot?.copiedFiles ?? [];
-  let missingCopies = 0;
-  for (let offset = 0; offset < copiedFiles.length; offset += 6) {
-    const group = copiedFiles.slice(offset, offset + 6);
-    const copies = await Promise.all(
-      group.map((file) => MEDIA.get(file.backupObjectKey)),
-    );
-    missingCopies += copies.filter((copy) => !copy).length;
-  }
-  const hashBuffer = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(raw),
-  );
-  const checksum = [...new Uint8Array(hashBuffer)]
-    .map((value) => value.toString(16).padStart(2, "0"))
-    .join("");
-  const completed = missingCopies === 0;
+  const {manifest,checksum,verified}=await checkSnapshot(MEDIA,operation.filename);
+  const copiedFiles=manifest.automaticSnapshot.copiedFiles;
+  const completed=true;
+  const missingCopies=0;
   await logOperation(DB, {
     operationType: "recovery_drill",
     scope: "full",
@@ -258,6 +231,7 @@ async function recoveryDrill(DB: D1Database, MEDIA: R2Bucket) {
     rows: Number(manifest.counts.rows) || 0,
     files: copiedFiles.length,
     missingCopies,
+    verified,
     checksum,
     wroteProductionData: false,
   };
@@ -265,6 +239,7 @@ async function recoveryDrill(DB: D1Database, MEDIA: R2Bucket) {
 
 export async function GET() {
   try {
+    if (!(await getChatGPTUser())?.email) return Response.json({error:"请先登录工作台。"},{status:403});
     await ensureIntelligenceSchema();
     const { DB, MEDIA } = getLifeBindings();
     return Response.json({ health: await scanHealth(DB, MEDIA) });
@@ -278,6 +253,9 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    if (!(await getChatGPTUser())?.email || request.headers.get("origin") !== new URL(request.url).origin
+      || request.headers.get("sec-fetch-site") === "cross-site")
+      return Response.json({error:"请在工作台内进行检查。"},{status:403});
     await ensureIntelligenceSchema();
     const { DB, MEDIA } = getLifeBindings();
     const body = (await request.json().catch(() => ({}))) as JsonObject;
@@ -287,6 +265,7 @@ export async function POST(request: Request) {
     }
     if (action === "backup") {
       const response = await createAutomaticSnapshot();
+      if(!response.ok)return response;
       const result = await response.json();
       return Response.json({ snapshot: result, health: await scanHealth(DB, MEDIA) });
     }

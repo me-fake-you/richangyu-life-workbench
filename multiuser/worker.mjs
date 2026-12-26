@@ -123,8 +123,10 @@ export async function handleFoundationRequest(request, env = {}) {
   }
 }
 
-export default {
+const foundationWorker = {
   fetch(request, env) {
     return handleFoundationRequest(request, env);
   },
 };
+
+export default foundationWorker;

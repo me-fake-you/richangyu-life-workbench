@@ -64,6 +64,14 @@ final class MobileApiBridge {
     void request(String endpoint, JSONObject payload, Callback callback) {
         requestInternal(endpoint, payload, false, callback);
     }
+    void requestContentPhoto(JSONObject command, NativeNutritionPhotoPicker.Photo photo, Callback callback) {
+        if (command == null || photo == null || !WorkbenchNutritionPhotoPolicy.validJpeg(photo.jpeg)) {
+            callback.complete(error(400, "照片或提交无效。", "/api/mobile-content-actions")); return;
+        }
+        try {
+            requestInternal("/api/mobile-content-actions", new JSONObject().put("command", command.toString()), true, photo, callback);
+        } catch (Exception ignored) { callback.complete(error(400, "未能准备照片表单。", "/api/mobile-content-actions")); }
+    }
     void requestNutritionMeal(JSONObject fields, Callback callback) {
         requestNutritionMeal(fields, null, callback);
     }
@@ -85,7 +93,7 @@ final class MobileApiBridge {
     private void requestInternal(String endpoint, JSONObject payload, boolean multipart,
             NativeNutritionPhotoPicker.Photo photo, Callback callback) {
         if (!WorkbenchClientPolicy.allowsEndpoint(endpoint, payload != null)
-                || (photo != null && (!multipart || !"/api/nutrition".equals(endpoint)))) {
+                || (photo != null && (!multipart || (!"/api/nutrition".equals(endpoint) && !"/api/mobile-content-actions".equals(endpoint))))) {
             callback.complete(error(400, "不允许访问这个工作台接口。", "/api/mobile")); return;
         }
         if (closed || webView == null || !matchesOrigin(Uri.parse(webView.getUrl() == null ? "" : webView.getUrl()))) {
@@ -93,8 +101,8 @@ final class MobileApiBridge {
         }
         String id = UUID.randomUUID().toString();
         String photoKey = photo == null ? "" : "__richangyuMealPhoto_" + id.replace("-", "");
-        boolean generation = payload != null && "/api/assistant".equals(endpoint)
-            && ("chat".equals(payload.optString("action")) || "plan".equals(payload.optString("action")));
+        boolean generation = payload != null && (WorkbenchDeskPolicy.ENDPOINT.equals(endpoint) && "review.preview".equals(payload.optString("operation")) || "/api/assistant".equals(endpoint)
+            && ("chat".equals(payload.optString("action")) || "plan".equals(payload.optString("action"))));
         boolean visionCheck = payload != null && "/api/nutrition".equals(endpoint) && "vision.check".equals(payload.optString("action"));
         Runnable timeout = () -> finishError(id, visionCheck ? "图片连接检查超时，本次没有保存餐食。" : generation ? "AI 整理超时，尚未保存，请稍后重试。"
             : payload == null ? "连接超时，请检查网络后重试。"
@@ -165,6 +173,16 @@ final class MobileApiBridge {
                 });
         } catch (Exception ignored) { finishError(id, "照片准备中断，请先同步核对。"); }
     }
+    // Called only by the app-owned document adapter. The caller supplies fixed JS,
+    // with every dynamic value quoted as JSON. No cookies are copied out of WebView.
+    void transfer(String body, android.webkit.ValueCallback<String> callback) {
+        if(closed||webView==null||webView.getUrl()==null||!matchesOrigin(Uri.parse(webView.getUrl()))) {
+            callback.onReceiveValue(null);return;
+        }
+        String js="(()=>{if(location.origin!=="+JSONObject.quote(origin)+")return null;try{"
+            +body+"}catch(e){return null;}})()";
+        try{webView.evaluateJavascript(js,callback);}catch(Exception ignored){callback.onReceiveValue(null);}
+    }
     private void clearPhoto(String key) {
         if (key.isEmpty() || webView == null) return;
         try {
@@ -203,7 +221,9 @@ final class MobileApiBridge {
             handler.removeCallbacks(request.timeout); clearPhoto(request.photoKey);
         }
         pending.clear();
-        if (webView != null) WebViewCompat.removeWebMessageListener(webView, OBJECT_NAME);
+        if (webView != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.removeWebMessageListener(webView, OBJECT_NAME);
+        }
         webView = null;
     }
 }

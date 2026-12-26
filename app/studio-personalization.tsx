@@ -84,15 +84,32 @@ export function StudioSpaces({ compact, onDensity, onView, onRecord, onNotice }:
   </section>;
 }
 
-export function StudioIsland() {
-  return <div className="studio-island" aria-hidden="true"><svg viewBox="0 0 240 210" fill="none">
-    <circle cx="177" cy="53" r="29" fill="#d6ad6e" fillOpacity=".8" />
-    <circle cx="177" cy="53" r="39" stroke="#cfa874" strokeOpacity=".35" strokeDasharray="2 7" />
-    <path d="M27 159c33-14 54-7 86-15 36-9 56-6 98 10M12 178c46-11 81 8 126-4 25-6 47-6 78 3M40 196c49-6 99 9 151-3" stroke="#8a9b79" strokeWidth="1.5" strokeLinecap="round" />
-    <rect x="44" y="54" width="104" height="121" rx="11" transform="rotate(-12 44 54)" fill="#becab1" />
-    <rect x="70" y="54" width="104" height="121" rx="11" transform="rotate(8 70 54)" fill="#fffcf4" stroke="#dcd8c6" />
-    <path d="M88 83l54 8M84 107l34 5M81 126l60 8M78 148l48 6" stroke="#c0c9b1" strokeWidth="3" strokeLinecap="round" />
-    <path d="M137 157c4-24 22-47 37-66M160 116c-2-13 5-23 18-30-1 13-7 22-18 30ZM151 132c-16-2-25-11-27-23 15 1 25 8 27 23ZM147 145c9-13 23-17 36-14-9 13-21 18-36 14Z" fill="#54785b" />
-    <circle cx="40" cy="109" r="3" fill="#bb8265" /><path d="M214 113v10m-5-5h10" stroke="#af9870" strokeWidth="1.5" strokeLinecap="round" />
-  </svg></div>;
+export function StudioIsland({ night = false }: { night?: boolean }) {
+  return <div className="studio-island" aria-hidden="true">
+    <svg viewBox="0 0 388 190" fill="none" focusable="false">
+      {night ? <>
+        <path d="M219 19a33 33 0 1 1-25 55 31 31 0 0 0 25-55Z" fill="#f9efd3" />
+        {[[119,52],[170,23],[294,61],[144,72],[345,45],[268,32],[76,80]].map(([x,y],i) =>
+          <circle key={x} cx={x} cy={y} r={i%3===0 ? 2.2 : 1.4} fill="#edd6a7" />)}
+      </> : <>
+        <circle cx="218" cy="52" r="32" fill="#ffda93" />
+        <path d="M61 67h60m-30-8h54m98 13h76m-32-8h66" stroke="#e0e5c5" strokeLinecap="round" strokeWidth="4" opacity=".6" />
+        <path d="M130 32q8-1 13 5 3-7 13-9m-47 17q5-1 9 3 3-5 9-6" stroke="#fff3cd" strokeWidth="2.5" strokeLinecap="round" />
+      </>}
+      <path d="M0 146C87 136 129 72 174 82s61 39 113 4C327 59 350 54 388 54v94Z" fill={night?"#477769":"#57937a"} />
+      <path d="M388 84c-102-9-107 42-159 37-86-9-90 15-200 28h359Z" fill={night?"#79a58d":"#8fbd96"} />
+      <path d="M388 113c-77-5-132 31-220 17-38-6-96 24-147 21h367Z" fill={night?"#b4cba7":"#cee2a1"} />
+      {[[359,86,1.2],[328,101,1],[299,83,1.42],[272,103,.84],[123,116,.55]].map(([x,y,k]) =>
+        <g key={x} transform={"translate("+x+" "+y+") scale("+k+")"}>
+          <path d="M0 12v28" stroke="#143e34" strokeWidth="4" strokeLinecap="round" />
+          <path d="M-15 32 0-5l15 37Z" fill="#1e5345" />
+        </g>)}
+      <path d="M185 110h44v27h-44Z" fill="#faebc4" />
+      <path d="M176 112l31-21 31 21Z" fill="#ea9964" />
+      <path d="M201 119h11v18h-11Z" fill="#325548" />
+      <path d="M219 118h6v7h-6Z" fill={night?"#f4b647":"#6e968b"} />
+      <path d="M44 156h84m61 0h73m-129 17h60m103-6h82m-157 15h54m-215-6h35" stroke="#86af96" strokeWidth="2.4" strokeLinecap="round" opacity=".8" />
+      <path d="M173 163h39m-20 6h40m-57 12h24" stroke="#f6da98" strokeLinecap="round" strokeWidth="2" />
+    </svg>
+  </div>;
 }

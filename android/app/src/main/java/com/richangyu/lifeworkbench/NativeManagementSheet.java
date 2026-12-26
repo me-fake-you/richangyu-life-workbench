@@ -180,9 +180,7 @@ final class NativeManagementSheet {
                         throw new IllegalArgumentException("Invalid row");
                 }
                 snapshot = data; account = data.getJSONObject("user").getString("email");
-                state.setText("上次读取：" + WorkbenchDashboardPolicy.time(data.optString("readAt")) + "\n" + data.optString("notice") +
-                    (data.optBoolean("choicesTruncated") ? "\n引用选项达到上限；未列出的新关联请先在网页版处理。" : "") +
-                    (data.optBoolean("truncated") ? "\n已到分页显示上限，其余内容请在网页版查看。" : ""));
+                state.setText(state.getContext().getString(R.string.management_read, WorkbenchDashboardPolicy.time(data.optString("readAt")), data.optString("notice"), data.optBoolean("choicesTruncated") ? activity.getString(R.string.management_choices_limit) : "", data.optBoolean("truncated") ? activity.getString(R.string.management_page_limit) : ""));
                 state.setTextColor(NativeUi.MUTED); render();
             } catch (Exception ignored) { snapshot = null; account = ""; tell("数据或账号校验未通过，未显示结果，请重新连接。"); render(); }
         });
@@ -196,7 +194,7 @@ final class NativeManagementSheet {
         if (financial()) reveal.setText(masked ? "显示内容与金额" : "隐藏内容与金额");
         if (snapshot == null) { count.setText(""); return; }
         JSONArray items = snapshot.optJSONArray("items");
-        count.setText("云端共 " + snapshot.optInt("total") + " 项 / 第 " + (page + 1) + " 页 / 本页 " + items.length() + " 项");
+        count.setText(count.getContext().getString(R.string.management_count, snapshot.optInt("total"), page + 1, items.length()));
         if (financial() && masked) { rows.addView(label("内容已隐藏，主动显示后查看和编辑。", 15, NativeUi.MUTED, false)); return; }
         int shown = 0;
         for (int i = 0; i < items.length(); i++) {
@@ -338,7 +336,7 @@ final class NativeManagementSheet {
                             if (!canWrite()) return;
                             selected.set(Calendar.HOUR_OF_DAY, h); selected.set(Calendar.MINUTE, minute);
                             selected.set(Calendar.SECOND, 0); selected.set(Calendar.MILLISECOND, 0);
-                            if (y < 2000 || y > 2100) { time.setText("请选择2000至2100年的时间"); return; }
+                            if (y < 2000 || y > 2100) { time.setText(R.string.management_date); return; }
                             value[0] = iso(selected.getTimeInMillis()); time.setText(WorkbenchDashboardPolicy.time(value[0]));
                         }, selected.get(Calendar.HOUR_OF_DAY), selected.get(Calendar.MINUTE), true);
                         picker = clock; clock.show(); secure(clock);
@@ -435,7 +433,7 @@ final class NativeManagementSheet {
         pending.removeAllViews();
         if (!store.hasPending()) return;
         pending.addView(label("有一笔管理提交待核对", 17, NativeUi.INK, true));
-        pending.addView(label(lastOutcome.isEmpty() ? "原提交位于本机应用沙箱，不是加密保险库。不会自动重发；请先核对，不要另建一笔。" : lastOutcome,
+        pending.addView(label(lastOutcome.isEmpty() ? "原提交保留在本机，不会自动重发。请先核对，不要另建一笔。" : lastOutcome,
             13, NativeUi.MUTED, false));
         JSONObject original = store.read();
         if (original == null || !scope.equals(WorkbenchOperationPolicy.scope(origin, original.optString("expectedAccount")))) {

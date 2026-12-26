@@ -2,7 +2,7 @@
 
 [English](./README.en.md) · [三分钟产品讲解](#三分钟产品讲解) · [图文使用指南](./docs/usage-guide.md) · [本地运行](#本地运行) · [独立部署](./docs/deployment-cloudflare.md) · [参与贡献](./CONTRIBUTING.md)
 
-[![Web version](https://img.shields.io/badge/web-1.5.0-69756f)](./CHANGELOG.md)
+[![Web version](https://img.shields.io/badge/web-1.6.0-69756f)](./CHANGELOG.md)
 [![Android preview](https://img.shields.io/badge/android-native--preview-235844)](https://github.com/me-fake-you/richangyu-life-workbench/releases)
 [![License](https://img.shields.io/badge/license-MIT-2f855a)](./LICENSE)
 ![PWA](https://img.shields.io/badge/PWA-installable-6f4d83)
@@ -15,19 +15,18 @@
 
 ## 安卓 App 预览版
 
-已有可下载的原生安卓预览包，不必把安装到主屏幕的网页当作 APK。
+[下载 1.8.25 预览版 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases/download/v1.8.25-preview/life-workbench-v1.8.25-preview.apk) · [版本说明和 SHA-256](https://github.com/me-fake-you/richangyu-life-workbench/releases/tag/v1.8.25-preview) · [所有发行版](https://github.com/me-fake-you/richangyu-life-workbench/releases)
 
-- [下载已发布的安卓预览 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases)
-- [发布说明与校验信息](https://github.com/me-fake-you/richangyu-life-workbench/releases)
-- [手机实测步骤](./docs/ANDROID-PHONE-ACCEPTANCE.md)
-- [总体交付计划](./docs/UPGRADE-MASTER-PLAN-20261012.md)
-- [数据与隐私](./docs/data-and-privacy.md) · [正式发布准备](./docs/ANDROID-STORE-PREPARATION-20261003.md)
+1. 安卓手机用浏览器下载 APK。已有同签名的预览版，直接选择“更新”，保留本机草稿。签名冲突时请停止安装，避免卸载或清空数据。
+2. 首次启动时填写自己工作台的 HTTPS 根地址。只填域名和协议，去掉登录路径、参数与令牌。登录后等首页显示“已同步”。
+3. 以后点桌面的日常屿图标即可。首页“编辑”可重选最多六个常用入口，右上角“全部功能”可搜索。手机与网页要连到同一套工作台并用同一账号。
+4. 建议使用 Android 6 或更新版本。Android 5.1 无法加密保存新草稿和待提交内容。iPhone 可在 Safari 里选择“分享 → 添加到主屏幕”。
 
-App 内可使用打卡、记录、日程、热量与饮食、兼职结算和 AI 预览确认，并绑定自己的兼容 HTTPS 工作台。网页组件用于登录授权，读取成功后回到原生页面。高级网页版功能与原生入口并不完全相同，详见[功能入口说明](./docs/ANDROID-FEATURE-NAVIGATION.md)。
+本版增加相册、基础表格、进阶账本、资讯、论文、岗位、回顾、私密空间和备份恢复。21 项手机入口，加上 1 项高级网页设置。功能范围见[安卓导航](./docs/ANDROID-FEATURE-NAVIGATION.md)。自部署需一并更新兼容的服务端代码。
 
-当前仍是预览版，尚未完成用户手机验收、正式商店签名或商店上架。独立多人服务已有基础源码，但尚未开放公共注册；不要邀请别人进入私人工作台试用。已有安装包不会自动获得后续源码中的界面改动，原生升级需要安装新 APK。
+APK 面向预览用户。安装不会开放私人工作台，也不会创建独立多人账号。真实手机验收和正式签名、商店审核仍待完成。
 
-当前分支原生工程版本为 1.8.20-preview，新增只读任务中心；实际下载以 Releases 成功发布的 APK 为准。任务编辑和目标管理仍在网页版，不把代码存在等同于手机实测成功。
+[手机实测步骤](./docs/ANDROID-PHONE-ACCEPTANCE.md) · [总体交付计划](./docs/MASTER-UPGRADE-PLAN-20261103.md) · [数据与隐私](./docs/data-and-privacy.md) · [正式发布准备](./docs/ANDROID-STORE-PREPARATION-20261003.md)
 
 ## 三分钟产品讲解
 
@@ -142,7 +141,7 @@ flowchart LR
 | 情报、研究与求职 | 🧪 | 公开来源读取可用；AI 提炼、定时刷新与部分来源依赖部署配置 |
 | AI 总结与生活问询 | 🧪 | 需要文字模型；结果保留来源，写入前由用户确认 |
 | PWA 与离线队列 | ✅ | 可安装到主屏幕；离线队列不是长期备份 |
-| 安卓原生客户端 | 预览 | 已有预览下载，当前分支新增任务只读页面；仍待真机验收及正式发布，不等同于网页版完整覆盖 |
+| 安卓原生客户端 | 预览 | 手机可管理任务、目标、日程、相册、基础表格、收支、私密空间与备份，高级配置请用网页。真机验收和正式上架仍待完成 |
 | 多人服务与插件市场 | 计划 / 基础 | 多人账号隔离基础已有，独立部署、公开登录与安卓覆盖仍待完成；插件市场不在稳定承诺内 |
 
 ## 四个典型使用场景
@@ -172,7 +171,7 @@ flowchart LR
 
 ## 本地运行
 
-要求 Node.js `>= 22.13.0`。
+要求 Node.js `>= 22.19.0`。
 
 ```bash
 git clone <你的仓库地址>
@@ -318,7 +317,7 @@ npm run validate
 
 ## 项目状态
 
-网页版稳定说明为 `v1.5.0`；当前分支安卓工程为 `1.8.20-preview`，成功发布的 APK 请到 Releases 查看，不混用网页版本、源码版本和已下载包。网页版移动优先能力包括：在长期可靠性和简洁工作台基础上，加入六项快捷记录、可配置底部入口、相机/语音直达、离线重开、可见同步状态、手机通知设置、后台隐私锁定和按需加载。
+网页源码版本为 `1.6.0`，安卓预览版本为 `1.8.25-preview`。网页在长期可靠性和简洁工作台基础上，加入六项快捷记录、可配置底部入口、相机/语音直达、离线重开、可见同步状态、手机通知设置、后台隐私锁定和按需加载。
 
 下一阶段仍值得升级，但重点不应继续堆叠新模块，而应优先提高“长期真的敢用”的程度：
 

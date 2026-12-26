@@ -4,6 +4,15 @@ This is a manual procedure, not a report that tests passed.
 USB debugging is not required. Screenshots or a short screen recording can supply
 evidence when the user's phone cannot be connected to the computer.
 
+## 1.8.25 preview
+
+- Check the certificate and package before updating from 1.8.24. Verify the saved origin, shortcuts and any pending local drafts survive.
+- With an isolated test account, check the date picker cancellation, larger fonts, camera and photo picker, album filters, and a table row delete and restore.
+- Interrupt one upload. Reopen the app and check the receipt before retrying. Confirm that the server shows a single copy.
+- Open the protected ledger and the vault, then put the app in the background. Verify it conceals sensitive content on return.
+- Try a backup preview with sample files. Keep real personal data out of screenshots and test restores. Leave paid AI requests disabled unless separately approved.
+- Exercise notification permission, reminder delivery, reboot and account switching on the target device. Record the device model and any vendor power-saving settings.
+
 ## Before starting
 
 1. Record the phone model, Android version and exact installed App version.

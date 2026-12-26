@@ -196,8 +196,7 @@ final class NativeLegacyWeekSheet {
             summary.setText(loading ? "\u7b49\u5f85\u8bfb\u53d6\u7ed3\u679c" : "\u6ca1\u6709\u53ef\u5c55\u793a\u7684\u5df2\u8bfb\u5feb\u7167");
             timeline.addView(label("\u672a\u8bfb\u53d6\u6210\u529f\u4e0d\u4ee3\u8868\u4e91\u7aef\u6ca1\u6709\u5b89\u6392\u3002", 14, NativeUi.MUTED, false)); return;
         }
-        range.setText(date(snapshot.from, "M\u6708d\u65e5") + " \u81f3 "
-            + date(WorkbenchWeekPolicy.dayAt(snapshot.from, 6), "M\u6708d\u65e5") + " \u00b7 \u5317\u4eac\u65f6\u95f4");
+        range.setText(range.getContext().getString(R.string.calendar_week, date(snapshot.from, "M月d日"), date(WorkbenchWeekPolicy.dayAt(snapshot.from, 6), "M月d日")));
         final WorkbenchWeekPolicy.Window visible = snapshot;
         for (int i = 0; i < WorkbenchWeekPolicy.DAYS; i++) {
             final int day = i;
@@ -223,8 +222,7 @@ final class NativeLegacyWeekSheet {
         });
         List<WorkbenchWeekPolicy.Slice> slices = visible.day(selectedDay);
         Set<Integer> overlaps = visible.overlaps(selectedDay);
-        summary.setText(date(WorkbenchWeekPolicy.dayAt(visible.from, selectedDay), "M\u6708d\u65e5 EEEE")
-            + " \u00b7 \u5df2\u8bfb\u53d6 " + slices.size() + " \u6bb5");
+        summary.setText(summary.getContext().getString(R.string.calendar_segments, date(WorkbenchWeekPolicy.dayAt(visible.from, selectedDay), "M月d日 EEEE"), slices.size()));
         timeline.addView(label("\u65f6\u6bb5\u7d2f\u8ba1\u7ea6 " + visible.minutes(selectedDay)
             + " \u5206\u949f\uff1b\u6309\u672c\u65e5\u8fb9\u754c\u622a\u53d6\uff0c\u91cd\u53e0\u4e0d\u53bb\u91cd\uff0c\u4e0d\u4ee3\u8868\u7a7a\u95f2\u6216\u5b9e\u9645\u5b8c\u6210\u65f6\u957f\u3002", 11, NativeUi.MUTED, false));
         if (!overlaps.isEmpty()) {

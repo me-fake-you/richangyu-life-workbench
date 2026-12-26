@@ -6,6 +6,14 @@ An open-source, privacy-first and self-hostable personal life operating system. 
 
 ![Richangyu product preview](./public/og.png)
 
+## Android preview
+
+[Download the 1.8.25 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases/download/v1.8.25-preview/life-workbench-v1.8.25-preview.apk) · [Release notes and checksums](https://github.com/me-fake-you/richangyu-life-workbench/releases/tag/v1.8.25-preview) · [Phone acceptance guide](./docs/ANDROID-PHONE-ACCEPTANCE.md)
+
+Install over the previous preview from the same signing line. Keep local drafts intact. On first launch, enter your own trusted HTTPS workbench origin and sign in. Pin up to six actions or search the feature list. Android 6 or newer is recommended for encrypted local submissions.
+
+The app includes albums, basic tables, task and goal management, finance tools, reading lists, reviews, a PIN-protected vault, and backup preview. Deploy the matching backend first. A public APK grants no access to a personal instance. Private deployments should stay owner-only. Physical-device testing and store submission remain pending.
+
 ## Walkthrough
 
 [![Play the 3-minute Richangyu walkthrough](./public/tutorial/quick-start-poster.png)](https://me-fake-you.github.io/richangyu-life-workbench/)
@@ -59,7 +67,7 @@ React 19, Next.js-compatible routing, Vinext, Vite, TypeScript, Cloudflare Worke
 
 ## Local setup
 
-Node.js `>= 22.13.0` is required.
+Node.js `>= 22.19.0` is required.
 
 ```bash
 git clone <your-repository-url>

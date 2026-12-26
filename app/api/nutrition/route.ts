@@ -7,6 +7,7 @@ import {
 } from "../../../lib/ai-provider";
 import { ensureAdvancedSchema } from "../../../lib/advanced-store";
 import { getLifeBindings } from "../../../lib/life-store";
+import { readManualCalories } from "../../../lib/nutrition-entry.mjs";
 
 type JsonObject = Record<string, unknown>;
 
@@ -342,8 +343,12 @@ export async function POST(request: Request) {
       }
 
       let estimate = estimateMealFromDescription(note);
-      const manualCalories = numeric(form.get("calories"));
-      const manualOverride = manualCalories > 0;
+      let manualCalories: number | null;
+      try { manualCalories = readManualCalories(form); }
+      catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : "请检查手动营养数据。" }, { status: 422 });
+      }
+      const manualOverride = manualCalories !== null;
       let photoBytes: ArrayBuffer | null = null;
       if (photo) {
         photoBytes = await photo.arrayBuffer();
@@ -373,7 +378,7 @@ export async function POST(request: Request) {
           provider: "local",
           model: "手动修正",
           source: "manual",
-          calories: manualCalories,
+          calories: manualCalories ?? 0,
           proteinG: numeric(form.get("proteinG")),
           carbsG: numeric(form.get("carbsG")),
           fatG: numeric(form.get("fatG")),

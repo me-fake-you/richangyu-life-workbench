@@ -1,4 +1,4 @@
-const CACHE_NAME = "richangyu-safe-shell-v4";
+const CACHE_NAME = "richangyu-safe-shell-v5";
 const SAFE_ASSETS = ["/offline.html", "/favicon.svg"];
 const APP_SHELL_KEY = "/";
 const DEVICE_KEY = "/__richangyu_device_id__";
@@ -68,83 +68,66 @@ self.addEventListener("install", (event) => {
   );
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== CACHE_NAME)
-            .map((key) => caches.delete(key)),
-        ),
-      )
-      .then(() => self.clients.claim()),
-  );
-});
+async function activateShell() {
+  const current = await caches.open(CACHE_NAME);
+  const oldCaches = (await caches.keys())
+    .filter((key) => /^richangyu-safe-shell-v[1-4]$/.test(key))
+    .sort().reverse();
+  for (const key of oldCaches) {
+    const previous = await caches.open(key);
+    const device = await previous.match(DEVICE_KEY);
+    if (device && !(await current.match(DEVICE_KEY))) {
+      await current.put(DEVICE_KEY, device);
+    }
+    await caches.delete(key);
+  }
+  await self.clients.claim();
+}
+
+self.addEventListener("activate", (event) => event.waitUntil(activateShell()));
+
+function cacheable(response) {
+  return response.ok && response.status === 200 && !response.redirected &&
+    !/no-store|private/i.test(response.headers.get("cache-control") || "") &&
+    !response.headers.has("set-cookie");
+}
+
+async function loadAsset(request, shell) {
+  const cache = await caches.open(CACHE_NAME);
+  const key = shell ? APP_SHELL_KEY : request;
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return (await cache.match(key)) ||
+      (shell && await cache.match("/offline.html")) || Response.error();
+  }
+  const type = response.headers.get("content-type") || "";
+  const html = type.toLowerCase().includes("text/html");
+  if (cacheable(response) && (shell ? html : !html)) {
+    await cache.put(key, response.clone()).catch(() => undefined);
+  } else if (shell && (response.redirected || response.status === 401 || response.status === 403)) {
+    await cache.delete(key);
+  }
+  return response;
+}
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
-
+  if (request.method !== "GET" || request.headers.has("range")) return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (
-    url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/signin-with-chatgpt") ||
-    url.pathname.startsWith("/signout-with-chatgpt") ||
-    url.pathname.startsWith("/callback")
-  ) {
-    return;
-  }
-
+  // Only the exact public shell and built static assets may use a fallback.
+  // Never intercept authentication, WebView connections, API results or media.
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const contentType = response.headers.get("content-type") || "";
-          if (
-            response.ok &&
-            !response.redirected &&
-            contentType.includes("text/html") &&
-            url.pathname === "/"
-          ) {
-            const copy = response.clone();
-            void caches
-              .open(CACHE_NAME)
-              .then((cache) => cache.put(APP_SHELL_KEY, copy));
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cache = await caches.open(CACHE_NAME);
-          return (
-            (await cache.match(APP_SHELL_KEY)) ||
-            (await cache.match("/offline.html"))
-          );
-        }),
-    );
+    if (url.pathname === "/" && !url.search) event.respondWith(loadAsset(request, true));
     return;
   }
-
-  if (!["style", "script", "font", "image"].includes(request.destination)) {
-    return;
+  if (!["style", "script", "font", "image"].includes(request.destination)) return;
+  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/assets/") ||
+      ["/app-icon-192.png", "/app-icon-512.png", "/favicon.svg"].includes(url.pathname)) {
+    event.respondWith(loadAsset(request, false));
   }
-
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const fromNetwork = fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || fromNetwork;
-    }),
-  );
 });
 
 self.addEventListener("message", (event) => {

@@ -1,5 +1,9 @@
 "use client";
 
+import Image from "next/image";
+
+import { WorkbenchAssistant } from "./workbench-assistant";
+import { belongsToDay } from "../lib/workbench-home";
 import {
   AlertTriangle,
   Archive,
@@ -54,6 +58,7 @@ import {
   UserRound,
   WalletCards,
   X,
+  ChevronLeft,
 } from "lucide-react";
 import {
   type CSSProperties,
@@ -1073,7 +1078,7 @@ function EventCard({
           >
             {event.photos.slice(0, 4).map((photo, index) => (
               <figure key={photo.id}>
-                <img
+                <Image unoptimized width={640} height={480}
                   src={photo.url}
                   alt={photo.filename || `生活照片 ${index + 1}`}
                   loading="lazy"
@@ -1131,6 +1136,29 @@ export function LifeDesk() {
   const [data, setData] = useState<WorkspaceData>(initialData);
   const [loading, setLoading] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const returnTo = menuTrigger.current;
+    const panel = menuPanel.current;
+    const wideScreen = window.matchMedia("(min-width: 881px)");
+    const closeForDesktop = () => { if (wideScreen.matches) setSidebarOpen(false); };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panel?.querySelector<HTMLButtonElement>(".sidebar-close")?.focus();
+    wideScreen.addEventListener("change",closeForDesktop);
+    window.addEventListener("keydown",closeOnEscape);
+    return () => {
+      document.body.style.overflow = oldOverflow;
+      window.removeEventListener("keydown",closeOnEscape);
+      wideScreen.removeEventListener("change",closeForDesktop);
+      if (!wideScreen.matches) returnTo?.focus({preventScroll:true});
+    };
+  }, [sidebarOpen]);
   const [moduleQuery, setModuleQuery] = useState("");
   const [globalSearch, setGlobalSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1158,6 +1186,7 @@ export function LifeDesk() {
   const [tableView, setTableView] = useState<
     "table" | "board" | "gallery" | "calendar" | "timeline" | "chart"
   >("table");
+  const [scheduleAnchor, setScheduleAnchor] = useState<Date | null>(null);
   const [scheduleRange, setScheduleRange] = useState<
     "today" | "three" | "week" | "month" | "semester" | "actual"
   >("week");
@@ -1296,6 +1325,7 @@ export function LifeDesk() {
     function openCommand(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setSidebarOpen(false);
         setCommandOpen(true);
       }
     }
@@ -1898,8 +1928,16 @@ export function LifeDesk() {
     setNotice("正式元数据备份正在下载；照片原文件请使用“完整可移植备份”。");
   }
 
-  function changeView(next: ViewId) {
+  function changeView(next: ViewId, date?: Date) {
+    if (next === "schedule") {
+      setScheduleAnchor(date && dayKey(date) !== dayKey(today) ? new Date(date) : null);
+      if (date) setScheduleRange("today");
+    }
     setView(next);
+    if (view !== next) {
+      window.scrollTo(0,0);
+      document.querySelector(".page-content")?.scrollTo(0,0);
+    }
     setSidebarOpen(false);
     setGlobalSearch("");
     if (next !== "today") {
@@ -1930,7 +1968,7 @@ export function LifeDesk() {
         schedules={data.schedules}
         onNotice={setNotice}
       />
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside id="workspace-navigation" ref={menuPanel} className={`sidebar ${sidebarOpen ? "open" : ""}`}>
         <div className="brand">
           <span className="brand-mark">
             <Leaf size={20} />
@@ -2040,17 +2078,20 @@ export function LifeDesk() {
         />
       )}
 
-      <section className="workspace">
+      <section className="workspace" inert={sidebarOpen}>
         <header className="topbar">
           <button
             className="icon-button mobile-menu"
             onClick={() => setSidebarOpen(true)}
             aria-label="打开导航"
+            ref={menuTrigger}
+            aria-expanded={sidebarOpen}
+            aria-controls="workspace-navigation"
           >
             <Menu size={20} />
           </button>
           <div className="page-name">
-            <small>{pageTitles[view][0]}</small>
+            <small>{view === "today" ? "日常屿" : pageTitles[view][0]}</small>
             <strong>{pageTitles[view][1]}</strong>
           </div>
           <div className="top-actions">
@@ -2067,6 +2108,7 @@ export function LifeDesk() {
               <span>搜索、记录或创建…</span>
               <kbd>Ctrl K</kbd>
             </button>
+            <WorkbenchAssistant />
             <button
               className="icon-button desktop-only"
               onClick={() => changeView("guide")}
@@ -2124,6 +2166,7 @@ export function LifeDesk() {
                   inboxCount={pendingInbox.length}
                   focusClock={focusClockController}
                   onRecord={() => setRecordOpen(true)}
+                  onOpenDay={(date) => changeView("schedule", date)}
                   onSchedule={(date) => {
                     setEditingSchedule(null);
                     setScheduleSeedDate(date ?? null);
@@ -2138,6 +2181,7 @@ export function LifeDesk() {
                   onView={(next) => changeView(next as ViewId)}
                   onReload={() => loadWorkspace()}
                   onNotice={setNotice}
+                  installPrompt={<MobileInstallNudge onGuide={() => changeView("guide")} />}
                   dashboard={<ConfigurableDashboard
                     events={activeEvents} schedules={data.schedules}
                     inboxCount={pendingInbox.length} photoCount={allPhotos.length}
@@ -2149,6 +2193,8 @@ export function LifeDesk() {
               {view === "schedule" && (
                 <ScheduleView
                   today={today}
+                  anchor={scheduleAnchor}
+                  setAnchor={setScheduleAnchor}
                   schedules={data.schedules}
                   events={activeEvents}
                   range={scheduleRange}
@@ -2433,7 +2479,6 @@ export function LifeDesk() {
             )}
           </button>
         </nav>
-        <MobileInstallNudge onGuide={() => changeView("guide")} />
       </section>
 
       <MobileQuickSheet
@@ -2689,6 +2734,8 @@ export function LifeDesk() {
 
 function ScheduleView({
   today,
+  anchor,
+  setAnchor,
   schedules,
   events,
   range,
@@ -2701,6 +2748,8 @@ function ScheduleView({
   focusClockController,
 }: {
   today: Date;
+  anchor: Date | null;
+  setAnchor: (date: Date | null) => void;
   schedules: ScheduleEvent[];
   events: LifeEvent[];
   range: "today" | "three" | "week" | "month" | "semester" | "actual";
@@ -2722,7 +2771,7 @@ function ScheduleView({
     null,
   );
   const rangeOptions = [
-    ["today", "今日"],
+    ["today", anchor ? "单日" : "今日"],
     ["three", "三日"],
     ["week", "周"],
     ["month", "月"],
@@ -2766,12 +2815,13 @@ function ScheduleView({
     setCompletionItem(item);
   }
 
-  const start =
-    range === "today"
-      ? new Date(new Date(today).setHours(0, 0, 0, 0))
-      : range === "week" || range === "semester"
-        ? startOfWeek(today)
-        : new Date(new Date(today).setHours(0, 0, 0, 0));
+  const referenceDay = anchor ?? today;
+  const start = range === "week" || range === "semester" ? startOfWeek(referenceDay)
+    : new Date(new Date(referenceDay).setHours(0, 0, 0, 0));
+  const stepDate = (amount: number) => {
+    const date = addDays(referenceDay, amount);
+    setAnchor(dayKey(date) === dayKey(today) ? null : date);
+  };
   const dayCount =
     range === "today" || range === "actual"
       ? 1
@@ -2916,11 +2966,11 @@ function ScheduleView({
     <section className="standard-page">
       <div className="page-intro">
         <div>
-          <span className="eyebrow">SCHEDULE CENTER</span>
-          <h1>什么时候做，计划做什么，实际做了什么</h1>
-          <p>课程、工作、学习、考试和旅行，都进入同一条时间轴。</p>
+          <span className="eyebrow">日程中心</span>
+          <h1>{range === "actual" ? "实际时间轴" : "时间安排"}</h1>
+          <p>点开日程可修改计划、开始专注或记录实际用时。</p>
         </div>
-        <button className="primary-button" onClick={() => onAdd()}>
+        <button className="primary-button" onClick={() => onAdd(referenceDay)}>
           <Plus size={17} /> 新建日程
         </button>
       </div>
@@ -2968,6 +3018,12 @@ function ScheduleView({
         </section>
       )}
 
+      <div className="schedule-date-nav" role="group" aria-label="浏览日程日期">
+        <button aria-label="上一天" onClick={() => stepDate(-1)}><ChevronLeft size={17} /></button>
+        <strong aria-live="polite">{dateLabel(referenceDay)}</strong>
+        <button aria-label="下一天" onClick={() => stepDate(1)}><ChevronRight size={17} /></button>
+        <button onClick={() => setAnchor(null)} disabled={!anchor}>回到今天</button>
+      </div>
       <div className="schedule-toolbar">
         <div className="segmented-control">
           {rangeOptions.map(([id, label]) => (
@@ -3006,7 +3062,7 @@ function ScheduleView({
 
       {range === "actual" ? (
         <ThreeTrackTime
-          today={today}
+          today={referenceDay}
           schedules={schedules}
           events={events}
           onComplete={openCompletion}
@@ -3031,7 +3087,7 @@ function ScheduleView({
         {days.map((day) => {
           const currentDayKey = dayKey(day);
           const daySchedules = schedules
-            .filter((item) => dayKey(item.startAt) === currentDayKey)
+            .filter((item) => belongsToDay(item.startAt, item.endAt, day))
             .sort(
               (a, b) =>
                 new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
@@ -3253,7 +3309,7 @@ function ThreeTrackTime({
               ))
             ) : (
               <button className="track-empty" onClick={onAdd}>
-                <Plus size={15} /> 安排今天的第一个时间块
+                <Plus size={15} /> 为这一天添加安排
               </button>
             )}
           </div>
@@ -4960,7 +5016,7 @@ function InboxView({
       <div className="inbox-attachments">
         {item.attachments.map((attachment) =>
           attachment.contentType.startsWith("image/") ? (
-            <img
+            <Image unoptimized width={640} height={480}
               key={attachment.id}
               src={attachment.url}
               alt={attachment.filename}
@@ -5877,7 +5933,7 @@ function RecordModal({
           <div className="upload-preview-list">
             {previewUrls.map((url, index) => (
               <figure key={url}>
-                <img src={url} alt={`待上传照片 ${index + 1}`} />
+                <Image unoptimized width={640} height={480} src={url} alt={`待上传照片 ${index + 1}`} />
                 <button
                   type="button"
                   onClick={() =>
@@ -6066,6 +6122,7 @@ function ScheduleModal({
   }, [initialDate, initialSchedule]);
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<"single" | "batch">("single");
+  const [formError, setFormError] = useState("");
   const [repeatRule, setRepeatRule] = useState(
     initialSchedule?.repeatRule || "不重复",
   );
@@ -6085,6 +6142,9 @@ function ScheduleModal({
   }
 
   async function submitSingle(form: FormData) {
+    if (!String(form.get("title") ?? "").trim()) {
+      throw new Error("请填写安排的标题。");
+    }
     const startAt = localDateTimeToIso(form.get("startAt"));
     const endAt = localDateTimeToIso(form.get("endAt"));
     if (new Date(endAt) <= new Date(startAt)) {
@@ -6141,18 +6201,20 @@ function ScheduleModal({
       onClose={onClose}
     >
       {!initialSchedule && (
-        <div className="schedule-entry-mode" role="tablist" aria-label="日程录入方式">
+        <div className="schedule-entry-mode" role="group" aria-label="日程录入方式">
           <button
             type="button"
             className={mode === "single" ? "active" : ""}
-            onClick={() => setMode("single")}
+            aria-pressed={mode === "single"}
+            onClick={() => { setMode("single"); setFormError(""); }}
           >
             单个安排
           </button>
           <button
             type="button"
             className={mode === "batch" ? "active" : ""}
-            onClick={() => setMode("batch")}
+            aria-pressed={mode === "batch"}
+            onClick={() => { setMode("batch"); setFormError(""); }}
           >
             批量安排
           </button>
@@ -6164,9 +6226,13 @@ function ScheduleModal({
           className="schedule-batch-form"
           onSubmit={async (event) => {
             event.preventDefault();
+            if (saving) return;
+            setFormError("");
             setSaving(true);
             try {
               await submitBatch(new FormData(event.currentTarget));
+            } catch (error) {
+              setFormError(error instanceof Error ? error.message : "保存未完成，请保留填写内容并重试。");
             } finally {
               setSaving(false);
             }
@@ -6289,7 +6355,8 @@ function ScheduleModal({
             </label>
             <label className="wide"><span>统一备注</span><textarea name="batchNote" placeholder="这批安排共用的目标或说明…" /></label>
           </div>
-          <div className="modal-actions">
+          <div className="modal-actions flow-form-actions">
+            {formError && <p className="form-flow-error" role="alert">{formError}</p>}
             <button type="button" className="secondary-button" onClick={onClose}>取消</button>
             <button className="primary-button" disabled={saving}>
               {saving ? "正在批量保存…" : `批量加入（${batchRows.filter((row) => row.title.trim()).length}）`}
@@ -6301,9 +6368,13 @@ function ScheduleModal({
           className="schedule-form"
           onSubmit={async (event) => {
             event.preventDefault();
+            if (saving) return;
+            setFormError("");
             setSaving(true);
             try {
               await submitSingle(new FormData(event.currentTarget));
+            } catch (error) {
+              setFormError(error instanceof Error ? error.message : "保存未完成，请保留填写内容并重试。");
             } finally {
               setSaving(false);
             }
@@ -6351,15 +6422,18 @@ function ScheduleModal({
               ))}
             </fieldset>
           )}
-          <label><span>重复结束日期</span><input type="date" name="repeatUntil" defaultValue={initialSchedule?.repeatUntil?.slice(0, 10) || ""} /></label>
+          {repeatRule !== "不重复" && <label><span>重复结束日期</span><input type="date" name="repeatUntil" defaultValue={initialSchedule?.repeatUntil?.slice(0, 10) || ""} /></label>}
           <label><span>提前提醒</span><select name="reminderMinutes" defaultValue={String(initialSchedule?.reminderMinutes ?? 10)}><option value="0">开始时</option><option value="5">提前5分钟</option><option value="10">提前10分钟</option><option value="30">提前30分钟</option><option value="60">提前1小时</option><option value="1440">提前1天</option></select></label>
-          <label><span>自定义间隔</span><input type="number" name="customInterval" min="1" max="365" defaultValue={String(initialSchedule?.customInterval ?? 1)} /></label>
-          <label><span>间隔单位</span><select name="customUnit" defaultValue={initialSchedule?.customUnit || "week"}><option value="day">天</option><option value="week">周</option><option value="month">月</option></select></label>
+          {repeatRule === "自定义" && <>
+            <label><span>自定义间隔</span><input type="number" name="customInterval" min="1" max="365" defaultValue={String(initialSchedule?.customInterval ?? 1)} /></label>
+            <label><span>间隔单位</span><select name="customUnit" defaultValue={initialSchedule?.customUnit || "week"}><option value="day">天</option><option value="week">周</option><option value="month">月</option></select></label>
+          </>}
           <label><span>地点</span><input name="place" defaultValue={initialSchedule?.place || ""} placeholder="教室、图书馆、线上" /></label>
           <label><span>相关人物</span><input name="person" defaultValue={initialSchedule?.person || ""} placeholder="老师、同学、客户…" /></label>
           <label className="wide"><span>关联项目</span><input name="project" defaultValue={initialSchedule?.project || ""} placeholder="教资、论文、课程…" /></label>
           <label className="wide"><span>备注</span><textarea name="note" defaultValue={initialSchedule?.note || ""} placeholder="教学内容、任务目标、提醒事项…" /></label>
-          <div className="modal-actions wide">
+          <div className="modal-actions wide flow-form-actions">
+            {formError && <p className="form-flow-error" role="alert">{formError}</p>}
             <button type="button" className="secondary-button" onClick={onClose}>取消</button>
             <button className="primary-button" disabled={saving}>
               {saving ? "正在保存…" : initialSchedule ? "保存修改" : "加入时间表"}

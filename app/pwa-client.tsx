@@ -57,7 +57,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then(async (registration) => {
           const worker =
             registration.active || registration.waiting || registration.installing;

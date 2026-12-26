@@ -51,6 +51,7 @@ final class NativeDraftSheet {
         }
         return false;
     }
+    void connectionUpdated(){if(!closed&&!busy)render();}
     private void render(){
         if(closed)return;
         content.removeAllViews();

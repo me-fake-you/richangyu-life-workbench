@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   CircleDollarSign,
   Cloud,
+  Copy,
+  Download,
   Command,
   DatabaseBackup,
   Inbox,
@@ -22,7 +24,7 @@ import {
   Utensils,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const guideSeenKey = "richangyu-guide-seen-v1";
 
@@ -136,16 +138,26 @@ export function FirstRunGuide({
 }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const panel = dialog.current;
+    if (!open || !panel) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panel.showModal();
+    return () => { panel.close(); document.body.style.overflow = before; };
+  }, [open]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (!window.localStorage.getItem(guideSeenKey)) setOpen(true);
+      try { if (!window.localStorage.getItem(guideSeenKey)) setOpen(true); } catch { /* Browsing without local storage. */ }
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
   function close() {
-    window.localStorage.setItem(guideSeenKey, "1");
+    try { window.localStorage.setItem(guideSeenKey, "1"); } catch { /* Remain usable in private mode. */ }
     setOpen(false);
   }
 
@@ -160,27 +172,27 @@ export function FirstRunGuide({
     {
       icon: Sparkles,
       eyebrow: "欢迎来到日常屿",
-      title: "这里不是必须一次学会的复杂系统",
-      copy: "先完成“记录一件事—安排一段时间—晚上回看”这三个动作，其他模块需要时再打开。",
+      title: "从今天的一件事开始",
+      copy: "点“写记录”留下一句话，或点“安排日程”定个时间。下一项安排会显示在首页上方。",
     },
     {
       icon: Command,
-      eyebrow: "最快入口",
-      title: "手机先点“＋”，复杂操作再用“更多指令”",
-      copy: "写一句话、拍照、语音和饮食都在两次点击内完成；输入“明晚七点学习英语一小时”时，系统会先展示将写入的模块，确认后执行并可撤销。",
+      eyebrow: "浏览日程",
+      title: "点日期，看看那天有什么",
+      copy: "点周历中的日期就能查看安排和记录。点“回到今天”，随时回来看下一件事。",
     },
     {
       icon: Cloud,
       eyebrow: "手机与电脑",
-      title: "它是可安装的网页应用",
-      copy: "手机浏览器打开同一网址并登录后，可以像 App 一样添加到桌面；记录保存在同一个私密云端空间，可在手机和电脑继续编辑。",
+      title: "手机和电脑接着用",
+      copy: "打开使用指南，复制工作台网址，粘贴到安卓 App。登录同一账号后，手机和电脑就能看到同一份云端记录。",
     },
   ];
   const current = steps[step];
   const Icon = current.icon;
 
   return (
-    <div className="guide-overlay" role="dialog" aria-modal="true" aria-labelledby="first-guide-title">
+    <dialog ref={dialog} className="guide-overlay" aria-modal="true" aria-labelledby="first-guide-title" onCancel={close}>
       <section className="first-guide-card">
         <button className="guide-close" onClick={close} aria-label="暂时关闭使用引导">
           <X size={19} />
@@ -194,7 +206,7 @@ export function FirstRunGuide({
           </div>
         </div>
         <span className="eyebrow">{current.eyebrow}</span>
-        <h2 id="first-guide-title">{current.title}</h2>
+        <h2 id="first-guide-title" aria-live="polite">{current.title}</h2>
         <p>{current.copy}</p>
         <div className="first-guide-actions">
           <button className="secondary-button" onClick={openGuide}>
@@ -217,7 +229,43 @@ export function FirstRunGuide({
           )}
         </div>
       </section>
-    </div>
+    </dialog>
+  );
+}
+
+function AndroidSetup() {
+  const [manual, setManual] = useState("");
+  const [message, setMessage] = useState("");
+  async function copyOrigin() {
+    const { origin, protocol } = window.location;
+    if (protocol !== "https:") {
+      setMessage("请用 HTTPS 打开正式工作台后再复制。手机无法连接这台电脑的本地预览网址。");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(origin);
+      setMessage("网址已复制。请在安卓 App 的连接页面粘贴。");
+      setManual("");
+    } catch {
+      setManual(origin);
+      setMessage("浏览器未允许复制，请选中下方网址，长按或按 Ctrl+C 复制。");
+    }
+  }
+
+  return (
+    <section className="android-setup" aria-labelledby="android-setup-title">
+      <Smartphone size={26} />
+      <div>
+        <h2 id="android-setup-title">在安卓手机上打开日常屿</h2>
+        <p>安装预览版，复制这个工作台的网址，在 App 里粘贴并登录同一账号。首次同步后，下次直接点桌面图标。</p>
+        <div className="android-setup-actions">
+          <a className="secondary-button" href="https://github.com/me-fake-you/richangyu-life-workbench/releases" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><Download size={16} />安卓预览版</a>
+          <button className="primary-button" type="button" onClick={copyOrigin}><Copy size={16} />复制工作台网址</button>
+        </div>
+        {manual && <input aria-label="工作台网址" readOnly value={manual} onFocus={event => event.currentTarget.select()} />}
+        <small role="status">{message || "只复制工作台网址，不包含登录信息。已有预览版请直接覆盖安装，保留本机草稿。"}</small>
+      </div>
+    </section>
   );
 }
 
@@ -231,7 +279,7 @@ export function UserGuide({
       <div className="page-intro guide-hero">
         <div>
           <span className="eyebrow">START HERE · 使用指南</span>
-          <h1>先学会一天，再慢慢建立自己的生活系统</h1>
+          <h1>从日常记录开始</h1>
           <p>
             日常屿把“记录、安排、整理、回顾”连接在一起。第一次使用只需按下面的四步走，
             不需要先配置完所有模块。
@@ -241,6 +289,8 @@ export function UserGuide({
           回到今日工作台 <ArrowRight size={16} />
         </button>
       </div>
+
+      <AndroidSetup />
 
       <section className="guide-section">
         <header>
@@ -394,8 +444,8 @@ export function UserGuide({
         <div className="guide-notes">
           <article>
             <Cloud size={21} />
-            <h3>手机端是网页，也能像 App 一样安装</h3>
-            <p>在手机浏览器打开同一网址并登录，选择“添加到主屏幕”。首次访问会显示安装提示，同一账号的数据会同步并可继续编辑。</p>
+            <h3>苹果手机也可以添加到主屏幕</h3>
+            <p>用 Safari 打开工作台，点分享，再选“添加到主屏幕”。离线草稿只保存在当前设备，联网提交后才能跨端查看。</p>
           </article>
           <article>
             <Command size={21} />

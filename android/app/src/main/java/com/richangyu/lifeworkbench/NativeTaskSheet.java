@@ -166,9 +166,7 @@ final class NativeTaskSheet {
                 }
                 entries.addAll(parsed); loaded = true; truncated = payload.optBoolean("truncated");
                 String at = payload.optString("readAt");
-                state.setText("读取成功：" + (at.isEmpty() ? "刚刚" : WorkbenchTaskPolicy.dueLabel(at).replace("截止 ", ""))
-                    + (truncated ? "\n只显示排序后的前 100 项，其余任务仍需在网页版查看。" : "")
-                    + (taskActions ? "\n支持确认保存任务；不缓存离线列表。" : "\n服务暂不支持任务编辑，请先升级工作台。"));
+                state.setText(state.getContext().getString(R.string.task_read, at.isEmpty() ? activity.getString(R.string.just_now) : WorkbenchTaskPolicy.dueLabel(at).replace("截止 ", ""), truncated ? activity.getString(R.string.task_limited) : "", activity.getString(taskActions ? R.string.task_online : R.string.task_read_only)));
                 state.setTextColor(NativeUi.MUTED); render();
             } catch (Exception ignored) {
                 entries.clear(); loaded = false;
@@ -183,7 +181,7 @@ final class NativeTaskSheet {
         rows.removeAllViews();
         if (!loaded) { count.setText(""); return; }
         List<WorkbenchTaskPolicy.Entry> matches = WorkbenchTaskPolicy.filter(entries, query, scope, System.currentTimeMillis());
-        count.setText("本次读取 " + entries.size() + " 项，筛选显示 " + matches.size() + " 项");
+        count.setText(count.getContext().getString(R.string.task_hits, entries.size(), matches.size()));
         if (matches.isEmpty()) {
             rows.addView(NativeUi.label(activity, entries.isEmpty() ? "这次读取没有任务。"
                 : "没有匹配项，可以切回“全部”或清空搜索。", 15, NativeUi.MUTED, false)); return;

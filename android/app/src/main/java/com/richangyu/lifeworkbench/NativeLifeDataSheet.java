@@ -101,6 +101,11 @@ final class NativeLifeDataSheet {
                 body.addView(manage);
             }
         }
+        if(finance() || "review".equals(kind)){
+            Button extra=NativeUi.button(activity,finance()?"进阶账本与票据":"生成回顾与查看历史",false);
+            extra.setOnClickListener(v->{if(allowed()&&!busy)host.onManage(finance()?"ledgerTools":"history");});
+            body.addView(extra);
+        }
         state = NativeUi.label(activity, "尚未读取，不代表没有数据。", 13, NativeUi.MUTED, false); body.addView(state);
         results = NativeUi.column(activity); body.addView(results);
         if (finance()) {
@@ -175,9 +180,7 @@ final class NativeLifeDataSheet {
                     throw new IllegalArgumentException("Page mismatch");
                 if ("review".equals(kind) && days != payload.getInt("days")) throw new IllegalArgumentException("Range mismatch");
                 snapshot = payload; account = user.getString("email");
-                state.setText("上次读取：" + WorkbenchDashboardPolicy.time(payload.optString("readAt"))
-                    + (payload.optBoolean("truncated") ? "\n部分列表达到显示上限，其余内容请在网页版查看。" : "")
-                    + "\n关闭页面后清除本次列表，不缓存云端正文。");
+                state.setText(state.getContext().getString(R.string.life_read, WorkbenchDashboardPolicy.time(payload.optString("readAt")), payload.optBoolean("truncated") ? activity.getString(R.string.life_truncated) : ""));
                 state.setTextColor(NativeUi.MUTED); render();
             } catch (Exception ignored) {
                 snapshot = null; account = ""; tell("账号或数据格式校验失败，未显示结果，请重新连接。"); render();
@@ -292,7 +295,7 @@ final class NativeLifeDataSheet {
                     if (!canWrite()) return;
                     when.set(Calendar.HOUR_OF_DAY, h); when.set(Calendar.MINUTE, minute);
                     when.set(Calendar.SECOND, 0); when.set(Calendar.MILLISECOND, 0);
-                    time.setText("发生时间：" + WorkbenchDashboardPolicy.time(iso(when.getTimeInMillis())));
+                    time.setText(time.getContext().getString(R.string.life_time, WorkbenchDashboardPolicy.time(iso(when.getTimeInMillis()))));
                 }, when.get(Calendar.HOUR_OF_DAY), when.get(Calendar.MINUTE), true);
                 picker = clock; clock.show(); clock.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             }, when.get(Calendar.YEAR), when.get(Calendar.MONTH), when.get(Calendar.DAY_OF_MONTH));
@@ -309,7 +312,7 @@ final class NativeLifeDataSheet {
             String categoryText = category.getText().toString().trim();
             if (categoryText.isEmpty()) { category.setError("请填写分类"); return; }
             if (when.get(Calendar.YEAR) < 2000 || when.get(Calendar.YEAR) > 2100 || when.getTimeInMillis() > System.currentTimeMillis() + 60000) {
-                time.setText("请重新选择已发生的时间（2000年至今）"); return;
+                time.setText(R.string.life_time_error); return;
             }
             try {
                 int index = accountPicker.getSelectedItemPosition();

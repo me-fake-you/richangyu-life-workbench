@@ -8,7 +8,6 @@ import android.app.AlertDialog;
 import android.provider.Settings;
 import android.view.ViewAnimationUtils;
 import android.widget.NumberPicker;
-import android.graphics.RectF;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -32,9 +31,9 @@ import android.widget.TextView;
 /** Shared native surfaces, typography, and vector drawing; no web content or network dependencies. */
 final class NativeUi {
     static final int INK = 0xFF203D34;
-    static final int MUTED = 0xFF69756F;
-    static final int FOREST = 0xFF235844;
-    static final int PAPER = 0xFFF7F5EF;
+    static final int MUTED = 0xFF566D63;
+    static final int FOREST = 0xFF1D5043;
+    static final int PAPER = 0xFFF6F8F5;
     static final int MINT = 0xFFE5EFE7;
     static final int AMBER = 0xFFE5AE6F;
     static final int BLUE = 0xFF627F98;
@@ -63,7 +62,7 @@ final class NativeUi {
     }
     static GradientDrawable pageBackground() {
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[] { PAPER, 0xFFF0F4EC, 0xFFF9F7F1 });
+            new int[] { PAPER, 0xFFF2F6F1, 0xFFF8F8F4 });
     }
     static GradientDrawable focusBackground(Context context) {
         GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -265,32 +264,15 @@ final class NativeUi {
         root.addView(notice, params); notice.announceForAccessibility(message); enter(notice);
         notice.postDelayed(() -> root.removeView(notice), 2200);
     }
-    static final class ProgressRing extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int completed, total;
-        ProgressRing(Context context, int completed, int total) {
-            super(context); this.total = Math.max(0, total); this.completed = Math.max(0, Math.min(this.total, completed));
-            setContentDescription("本次读取的今日安排，已完成 " + this.completed + " / " + this.total);
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float size = Math.min(getWidth(), getHeight()), inset = dp(getContext(), 5);
-            RectF bounds = new RectF(inset, inset, size - inset, size - inset);
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(getContext(), 4));
-            paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(BORDER); canvas.drawOval(bounds, paint);
-            paint.setColor(FOREST);
-            canvas.drawArc(bounds, -90, 360f * WorkbenchMotionPolicy.progress(completed, total), false, paint);
-            paint.setStyle(Paint.Style.FILL); paint.setTypeface(MEDIUM); paint.setTextSize(dp(getContext(), 20));
-            paint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(Integer.toString(completed), size / 2, size / 2 - (paint.ascent() + paint.descent()) / 2, paint);
-        }
-    }
-
     static final class IconView extends View {
         private final String kind;
         private int ink;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        public IconView(Context context, android.util.AttributeSet attrs) {
+            super(context, attrs);kind="leaf";ink=FOREST;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
         IconView(Context context, String kind, int ink) {
             super(context);
             this.kind = kind; this.ink = ink;
@@ -307,6 +289,76 @@ final class NativeUi {
             paint.setStrokeWidth(1.7f); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND);
             path.reset();
             switch (kind) {
+                case "grid":
+                    for (int x=3;x<20;x+=10) for (int y=3;y<20;y+=10)
+                        canvas.drawRoundRect(x,y,x+7,y+7,1.8f,1.8f,paint); break;
+                case "briefcase":
+                    canvas.drawRoundRect(2,7,22,20,2,2,paint);
+                    path.moveTo(8,7);path.lineTo(8,4);path.lineTo(16,4);path.lineTo(16,7);
+                    path.moveTo(2,11);path.quadTo(12,16,22,11); canvas.drawPath(path,paint);
+                    canvas.drawLine(12,12,12,15,paint);break;
+                case "timer":
+                    canvas.drawCircle(12,14,8,paint);canvas.drawLine(12,9,12,14,paint);
+                    canvas.drawLine(12,14,15,15,paint);canvas.drawLine(9,2,15,2,paint);
+                    canvas.drawLine(12,2,12,5,paint);canvas.drawLine(18,7,20,5,paint);break;
+                case "tasks":
+                    canvas.drawRoundRect(4,4,20,21,3,3,paint);
+                    path.moveTo(8,12);path.lineTo(11,15);path.lineTo(16,9);canvas.drawPath(path,paint);
+                    canvas.drawLine(9,3,15,3,paint);break;
+                case "edit":
+                    path.moveTo(4,20);path.lineTo(5,15);path.lineTo(17,3);path.lineTo(21,7);
+                    path.lineTo(9,19);path.close();canvas.drawPath(path,paint);
+                    canvas.drawLine(14,6,18,10,paint);canvas.drawLine(13,20,21,20,paint);break;
+                case "wallet":
+                    canvas.drawRoundRect(3,7,21,20,2.5f,2.5f,paint);
+                    path.moveTo(3,10); path.lineTo(3,6);path.lineTo(16,3);path.lineTo(16,7);
+                    canvas.drawPath(path,paint);canvas.drawRoundRect(14,11,21,16,1.8f,1.8f,paint);break;
+                case "coins":
+                    canvas.drawOval(3,4,16,10,paint);
+                    path.moveTo(3,7);path.lineTo(3,16);path.quadTo(4,20,9,19);
+                    path.moveTo(3,12);path.quadTo(4,15,8,15);canvas.drawPath(path,paint);
+                    canvas.drawCircle(16,16,5,paint);canvas.drawLine(16,14.5f,16,17.5f,paint);break;
+                case "photo":
+                    canvas.drawRoundRect(3,4,21,20,3,3,paint);canvas.drawCircle(8,9,1.5f,paint);
+                    path.moveTo(4,18);path.lineTo(9,13);path.lineTo(12,16);path.lineTo(17,10);path.lineTo(21,14);
+                    canvas.drawPath(path,paint);break;
+                case "table":
+                    canvas.drawRoundRect(3,4,21,20,2,2,paint);canvas.drawLine(3,9,21,9,paint);
+                    canvas.drawLine(3,14,21,14,paint);canvas.drawLine(10,9,10,20,paint);break;
+                case "branch":
+                    canvas.drawCircle(6,6,2.4f,paint);canvas.drawCircle(18,10,2.4f,paint);
+                    canvas.drawCircle(18,19,2.4f,paint);path.moveTo(6,9);path.lineTo(6,16);
+                    path.quadTo(6,19,9,19);path.lineTo(15,19);path.moveTo(6,10);path.lineTo(15,10);
+                    canvas.drawPath(path,paint);break;
+                case "receipt":
+                    path.moveTo(5,21);path.lineTo(5,3);path.lineTo(19,3);path.lineTo(19,21);
+                    path.lineTo(15,18);path.lineTo(12,21);path.lineTo(9,18);path.close();
+                    canvas.drawPath(path,paint);canvas.drawLine(9,8,15,8,paint);canvas.drawLine(9,12,14,12,paint);break;
+                case "book":
+                    path.moveTo(12,6);path.quadTo(6,3,2,5);path.lineTo(2,19);path.quadTo(6,17,12,20);
+                    path.quadTo(18,17,22,19);path.lineTo(22,5);path.quadTo(17,3,12,6);path.lineTo(12,20);
+                    canvas.drawPath(path,paint);break;
+                case "news":
+                    canvas.drawRoundRect(3,4,18,20,2,2,paint);path.moveTo(16,20);path.lineTo(20,20);
+                    path.quadTo(22,20,22,18);path.lineTo(22,8);canvas.drawPath(path,paint);
+                    canvas.drawRect(6,8,10,12,paint);canvas.drawLine(13,8,15,8,paint);
+                    canvas.drawLine(13,12,15,12,paint);canvas.drawLine(6,16,14,16,paint);break;
+                case "chart":
+                    canvas.drawLine(3,21,21,21,paint);canvas.drawLine(6,10,6,17,paint);
+                    canvas.drawLine(12,4,12,17,paint);canvas.drawLine(18,7,18,17,paint);break;
+                case "goal":
+                    canvas.drawCircle(11,13,9,paint);canvas.drawCircle(11,13,4.5f,paint);
+                    canvas.drawLine(11,13,21,3,paint);canvas.drawLine(18,3,18,6,paint);canvas.drawLine(18,6,21,6,paint);break;
+                case "backup":
+                    canvas.drawRoundRect(3,4,21,10,2,2,paint);canvas.drawRoundRect(3,14,21,20,2,2,paint);
+                    canvas.drawLine(7,7,8,7,paint);canvas.drawLine(7,17,8,17,paint);break;
+                case "lock":
+                    canvas.drawRoundRect(4,10,20,21,2.5f,2.5f,paint);
+                    path.moveTo(7,10);path.lineTo(7,7);path.cubicTo(7,1,17,1,17,7);path.lineTo(17,10);
+                    canvas.drawPath(path,paint);canvas.drawLine(12,14,12,17,paint);break;
+                case "settings":
+                    canvas.drawCircle(12,12,7.5f,paint);canvas.drawCircle(12,12,2.5f,paint);
+                    for(int i=0;i<8;i++){canvas.drawLine(12,2,12,4,paint);canvas.rotate(45,12,12);}break;
                 case "nutrition":
                     path.moveTo(12, 2); path.cubicTo(17, 7, 19, 10, 19, 14);
                     path.cubicTo(19, 19, 16, 22, 12, 22);
@@ -365,6 +417,63 @@ final class NativeUi {
                     break;
             }
             canvas.restoreToCount(checkpoint);
+        }
+    }
+
+    /** Scalable landscape for the daily summary. Stays out of the text column. */
+    static final class Island extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path land = new Path();
+        private final boolean night;
+        public Island(Context context, android.util.AttributeSet attrs) {
+            super(context, attrs);night=false;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        Island(Context context,boolean night) {
+            super(context);
+            this.night=night;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        private void line(Canvas c,float x,float y,float w,int color){
+            paint.setColor(color);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.2f);
+            paint.setStrokeCap(Paint.Cap.ROUND);c.drawLine(x,y,x+w,y,paint);paint.setStyle(Paint.Style.FILL);
+        }
+        @Override protected void onDraw(Canvas c) {
+            int checkpoint=c.save();
+            float scale=Math.min(getWidth()/170f,getHeight()/125f);
+            c.translate(getWidth()-170*scale,getHeight()-125*scale);
+            c.scale(scale,scale);
+            paint.setColor(night?0xFFE2EBDC:0xFFF7BE72);
+            c.drawCircle(103,38,20,paint);
+            if(night){paint.setColor(0xFF1D5043);c.drawCircle(96,33,18,paint);}
+            paint.setColor(0xFFE8D8AF);
+            for(int i=0;i<5;i++)c.drawCircle(39+i*23,16+(i*7)%15,i%2==0?1.35f:.8f,paint);
+            land.reset();land.moveTo(0,93);land.cubicTo(34,89,58,54,98,64);
+            land.cubicTo(121,68,139,44,170,39);land.lineTo(170,95);land.close();
+            paint.setColor(0xFF437365);c.drawPath(land,paint);
+            land.reset();land.moveTo(12,95);land.cubicTo(47,94,67,66,98,72);
+            land.cubicTo(121,79,146,56,170,55);land.lineTo(170,96);land.close();
+            paint.setColor(0xFF7EAA8F);c.drawPath(land,paint);
+            land.reset();land.moveTo(36,95);land.cubicTo(73,93,74,88,104,85);
+            land.cubicTo(131,82,147,72,170,74);land.lineTo(170,96);land.close();
+            paint.setColor(0xFFBAD1AC);c.drawPath(land,paint);
+            for(int i=0;i<4;i++){
+                float x=112+i*13, bottom=85-i*2;
+                paint.setColor(0xFF1C5548);
+                c.drawRoundRect(x-1,bottom-17,x+1,bottom+1,1,1,paint);
+                float top=bottom-21-(i%3)*5;
+                land.reset();land.moveTo(x,top);land.quadTo(x-2,top+2,x-8,bottom-5);
+                land.lineTo(x+8,bottom-5);land.quadTo(x+3,top+3,x,top);land.close();c.drawPath(land,paint);
+            }
+            paint.setColor(0xFFF8E7BD);c.drawRoundRect(75,76,91,89,1,1,paint);
+            land.reset();land.moveTo(71,77);land.lineTo(83,68);land.lineTo(95,77);land.close();
+            paint.setColor(0xFFDD9466);c.drawPath(land,paint);
+            paint.setColor(0xFF356458);c.drawRect(80,81,85,89,paint);
+            line(c,16,96,148,0xFFBDD6BA);line(c,47,101,36,0xFF609381);
+            line(c,105,104,31,0xFF93BDA6);line(c,76,109,21,0xFFB8CE9D);
+            line(c,119,114,42,0xFF548676);line(c,31,115,25,0xFF447D6D);
+            line(c,96,121,9,0xFF76A594);
+            c.restoreToCount(checkpoint);
         }
     }
 

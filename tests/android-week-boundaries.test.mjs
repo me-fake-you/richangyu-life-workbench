@@ -59,9 +59,9 @@ test("account, authorization and activity boundaries clear the in-memory overvie
 
 test("overview is reachable from both home and schedules and preview metadata is aligned", () => {
   const main=source(java+"MainActivity.java");
-  const quick=main.slice(main.indexOf("private void addQuickActions("),main.indexOf("private void ",main.indexOf("private void addQuickActions(")+20));
+  const home=main.slice(main.indexOf("private void renderHome("),main.indexOf("private void ",main.indexOf("private void renderHome(")+20));
   const schedules=main.slice(main.indexOf("private void renderSchedules("),main.indexOf("private void ",main.indexOf("private void renderSchedules(")+20));
-  assert.match(quick,/week\.setOnClickListener\(v -> showWeek\(\)\)/);
+  assert.match(home,/week\.setOnClickListener\(v -> showWeek\(\)\)/);
   assert.match(schedules,/week\.setOnClickListener\(v -> showWeek\(\)\)/);
   assertPreviewMetadata(source);
   const notes=source("docs/ANDROID-PREVIEW-RELEASE-1.8.19.md");

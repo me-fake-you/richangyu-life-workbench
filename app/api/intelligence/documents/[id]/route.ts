@@ -1,3 +1,4 @@
+import { attachmentHeaders } from "../../../../../lib/attachment-response";
 import { ensureIntelligenceSchema } from "../../../../../lib/intelligence-store";
 import { getLifeBindings } from "../../../../../lib/life-store";
 
@@ -26,15 +27,7 @@ export async function GET(
     if (!object) {
       return Response.json({ error: "材料文件不存在。" }, { status: 404 });
     }
-    return new Response(object.body, {
-      headers: {
-        "content-type": document.content_type || "application/octet-stream",
-        "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(
-          document.filename || "document",
-        )}`,
-        "cache-control": "private, no-store",
-      },
-    });
+    return new Response(object.body, { headers: attachmentHeaders(document.filename,document.content_type) });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "材料读取失败。" },

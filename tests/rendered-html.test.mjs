@@ -75,7 +75,10 @@ test("the production shell includes the core life workbench modules", async () =
   assert.match(intelligence, /daily\.refresh/);
   assert.match(intelligence, /国内外基础来源已自动配置/);
   assert.match(guide, /第一次使用，建议完成这四件事/);
-  assert.match(guide, /手机端是网页，也能像 App 一样安装/);
+  assert.match(guide, /在安卓手机上打开日常屿/);
+  assert.match(guide, /复制工作台网址/);
+  assert.match(guide, /navigator\.clipboard\.writeText\(origin\)/);
+  assert.match(guide, /Safari.*添加到主屏幕/);
   assert.match(guide, /情报不是让 AI 凭空编新闻/);
   assert.match(jobs, /OPPORTUNITY RADAR/);
   assert.match(jobs, /岗位开放状态/);

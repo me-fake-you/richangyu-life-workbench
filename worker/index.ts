@@ -31,6 +31,10 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
+    // The scheduler calls handler.fetch directly. Never accept its marker from a network request.
+    if (request.headers.has("x-rcy-scheduled-snapshot")) {
+      return new Response(null, { status: 403 });
+    }
     if (url.pathname === "/_vinext/image") {
       const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];
       return handleImageOptimization(request, {
@@ -93,6 +97,7 @@ const worker = {
           }),
           new Request(`${internalOrigin}/api/backup/snapshot`, {
             method: "POST",
+            headers: { "x-rcy-scheduled-snapshot": "1" },
           }),
         ];
         await Promise.all(requests.map(run));

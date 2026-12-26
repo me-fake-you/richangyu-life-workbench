@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, LoaderCircle, MessageCircle, Send, ShieldCheck, Sparkles, X } from "lucide-react";
 import type { CalendarChoice, PlanPreview } from "../lib/assistant-plan";
@@ -185,10 +186,10 @@ export function WorkbenchAssistant() {
     ? ["今天下午两点去兼职，做两个小时", "今天兼职已结束，很累，帮我记下来", "今天家教兼职收入120元已经到账，帮我记账", "今天想读论文、运动，帮我安排时间"]
     : ["明天安排 90 分钟论文阅读、30 分钟运动，留出休息时间", "把我勾选的单次日程调整到明天下午，不要重叠"];
   return <>
-    <button className="wa-trigger" ref={trigger} onClick={() => { setLoading(true); setError(""); setStatus(null); setOpen(true); }} aria-haspopup="dialog" aria-expanded={open} aria-controls="workbench-assistant">
+    <button className="wa-trigger" aria-label="AI 助手" title="AI 助手" ref={trigger} onClick={() => { setLoading(true); setError(""); setStatus(null); setOpen(true); }} aria-haspopup="dialog" aria-expanded={open} aria-controls="workbench-assistant">
       <Sparkles size={19} /><span>AI 助手</span>
     </button>
-    {open && <div className="wa-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+    {open && createPortal(<div className="wa-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
       <section className="wa-panel" ref={panel} id="workbench-assistant" role="dialog" aria-modal="true" aria-labelledby="wa-title">
         <header className="wa-header">
           <div className="wa-emblem"><Sparkles size={24} /></div>
@@ -246,6 +247,6 @@ export function WorkbenchAssistant() {
           </div><footer><span>{prompt.length}/800 · Shift + Enter 换行</span><span>本次对话不保存为历史 · 免费额度有限</span></footer>
         </form>
       </section>
-    </div>}
+    </div>, document.body)}
   </>;
 }

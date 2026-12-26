@@ -37,7 +37,7 @@ export function ProgressOrbit({ completed, total, unavailable = false }: { compl
   const safeTotal = Math.max(0, Number.isFinite(total) ? total : 0);
   const safeDone = Math.min(safeTotal, Math.max(0, Number.isFinite(completed) ? completed : 0));
   const progress = safeTotal ? safeDone / safeTotal : 0;
-  return <div className="polish-orbit" role="img" aria-label={unavailable ? "任务进度尚未读到" : "已读取任务完成 " + safeDone + " / " + safeTotal}>
+  return <div className="polish-orbit" role="img" aria-label={unavailable ? "任务进度尚未读到" : !safeTotal ? "还没有任务" : "已读取任务完成 " + safeDone + " / " + safeTotal}>
     <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="33" />
       <circle className="polish-orbit-fill" cx="40" cy="40" r="33" pathLength="100"
         strokeDasharray="100" strokeDashoffset={unavailable ? 100 : 100 - progress * 100} /></svg>

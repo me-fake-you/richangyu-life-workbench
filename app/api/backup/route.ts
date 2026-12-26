@@ -1,6 +1,9 @@
 import { ensureIntelligenceSchema } from "../../../lib/intelligence-store";
 import { getLifeBindings } from "../../../lib/life-store";
-import { isPrivateVaultUnlocked } from "../../../lib/private-vault";
+import { getChatGPTUser } from "../../chatgpt-auth";
+import { attachmentLimit, archiveLimit, directTransferLimit, metadataLimit } from "../../../lib/large-backup.mjs";
+import { contentHash } from "../../../lib/mobile-content.mjs";
+import { acceptsMobileGrant, isPrivateVaultUnlocked } from "../../../lib/private-vault";
 
 type JsonObject = Record<string, unknown>;
 
@@ -20,6 +23,7 @@ export type BackupBundle = {
   app: "日常屿·生活工作台";
   createdAt: string;
   includePrivate: boolean;
+  integrity?: "sha256";
   tables: Record<string, JsonObject[]>;
   files: BackupFile[];
   counts: {
@@ -40,7 +44,6 @@ type TableInfo = {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const MAX_RESTORE_SIZE = 500 * 1024 * 1024;
 const fileTables = new Set([
   "media",
   "inbox_attachments",
@@ -48,7 +51,13 @@ const fileTables = new Set([
   "finance_documents",
   "application_documents",
 ]);
+const internalTable = (name:string) => [
+  "private_vault_settings","vault_attempts_v1","backup_operations","device_sessions",
+  "notification_deliveries","client_mutations","d1_migrations",
+].includes(name) || /^(?:sqlite_|_cf_|mobile_)/.test(name);
 const sensitiveTables = new Set([
+  "meal_corrections","nutrition_food_memory","photo_stories","generated_summaries",
+  "ai_tasks","automation_messages","automation_runs","import_batches","saved_searches",
   "record_drafts",
   "client_mutations",
   "audit_logs",
@@ -144,11 +153,19 @@ function filterPrivateRows(
     if (table in result) result[table] = [];
   }
   result.life_events = (result.life_events ?? []).filter(
-    (row) => !Boolean(row.is_private),
+    (row) => Number(row.is_private) === 0,
   );
   const eventIds = new Set(result.life_events.map((row) => String(row.id)));
   result.life_event_versions = (result.life_event_versions ?? []).filter(
-    (row) => eventIds.has(String(row.event_id)),
+    (row) => {
+      if(!eventIds.has(String(row.event_id)))return false;
+      // An event may have been changed from private to public later on.
+      try {
+        const past = JSON.parse(String(row.snapshot_json));
+        return (past.is_private === 0 || past.isPrivate === false) &&
+          !past.is_private && !past.isPrivate;
+      } catch {return false;}
+    },
   );
   result.media = (result.media ?? []).filter((row) =>
     eventIds.has(String(row.event_id)),
@@ -171,6 +188,12 @@ function extension(filename: string) {
   return match ? match[1].toLowerCase() : "";
 }
 
+function attachmentPath(table:string,rowId:string,filename:string) {
+  const path="files/"+table+"/"+rowId+extension(filename);
+  if(path.length>100)throw new Error("附件编号过长，无法安全写入 TAR 目录。");
+  return path;
+}
+
 function collectFiles(tables: Record<string, JsonObject[]>) {
   const files: BackupFile[] = [];
   for (const table of fileTables) {
@@ -183,7 +206,7 @@ function collectFiles(tables: Record<string, JsonObject[]>) {
         table,
         rowId,
         objectKey,
-        path: `files/${table}/${rowId}${extension(filename)}`,
+        path: attachmentPath(table,rowId,filename),
         filename,
         contentType:
           text(row.content_type, 120) || "application/octet-stream",
@@ -198,15 +221,14 @@ export async function createBackup(
   DB: D1Database,
   includePrivate: boolean,
 ): Promise<BackupBundle> {
-  const tableNames = await listTables(DB);
+  const tableNames = (await listTables(DB)).filter(name=>!internalTable(name));
   const rawTables: Record<string, JsonObject[]> = {};
-  for (const table of tableNames) {
-    if (table === "backup_operations") continue;
-    const result = await DB.prepare(
-      `SELECT * FROM ${safeIdentifier(table)}`,
-    ).all<JsonObject>();
-    rawTables[table] = result.results;
-  }
+  // Capture all related tables in the same database transaction.
+  const snapshot = await DB.batch<JsonObject>(tableNames.map(name =>
+    DB.prepare(`SELECT * FROM ${safeIdentifier(name)}`)
+  ));
+  if(snapshot.length!==tableNames.length || snapshot.some(r=>!r.success))throw new Error("数据读取不完整，已停止备份。");
+  tableNames.forEach((name,i)=>{rawTables[name]=snapshot[i].results;});
   const tables = filterPrivateRows(rawTables, includePrivate);
   const files = collectFiles(tables);
   const rowCount = Object.values(tables).reduce(
@@ -237,7 +259,8 @@ function writeAscii(
   value: string,
 ) {
   const bytes = encoder.encode(value);
-  target.set(bytes.slice(0, length), offset);
+  if(bytes.length>length)throw new Error("备份目录字段过长。");
+  target.set(bytes, offset);
 }
 
 function octal(value: number, length: number) {
@@ -272,37 +295,76 @@ function padding(size: number) {
   return remainder ? new Uint8Array(512 - remainder) : null;
 }
 
-function backupTarStream(bundle: BackupBundle, MEDIA: R2Bucket) {
-  const dataBytes = encoder.encode(JSON.stringify(bundle, null, 2));
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        controller.enqueue(tarHeader("data.json", dataBytes.byteLength));
-        controller.enqueue(dataBytes);
-        const dataPadding = padding(dataBytes.byteLength);
-        if (dataPadding) controller.enqueue(dataPadding);
+// The final checksum entry protects against damage to attachment bytes as
+// well as the metadata. Legacy archives without this entry remain readable.
+function backupTarStream(bundle: BackupBundle, MEDIA: R2Bucket, complete: () => Promise<void>) {
+  const data = encoder.encode(JSON.stringify({...bundle,integrity:"sha256"}, null, 2));
+  const checks: Record<string,string> = Object.create(null);
+  checks["data.json"]="0".repeat(64);
+  for(const file of bundle.files)checks[file.path]="0".repeat(64);
+  const entrySize=(n:number)=>512+Math.ceil(n/512)*512;
+  const length=entrySize(data.length)+bundle.files.reduce((sum,f)=>sum+entrySize(f.size),0)
+    +entrySize(encoder.encode(JSON.stringify(checks)).length)+1024;
 
-        for (const file of bundle.files) {
-          const object = await MEDIA.get(file.objectKey);
-          if (!object) continue;
-          const actualSize = file.size;
-          controller.enqueue(tarHeader(file.path, actualSize));
-          const reader = object.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) controller.enqueue(value);
-          }
-          const filePadding = padding(actualSize);
-          if (filePadding) controller.enqueue(filePadding);
+  async function* archive(){
+    checks["data.json"]=await contentHash(data);
+    yield tarHeader("data.json",data.length);
+    yield data;
+    const pad=padding(data.length);
+    if(pad)yield pad;
+    for(const file of bundle.files){
+      const object=await MEDIA.get(file.objectKey);
+      if(!object||object.size!==file.size)throw new Error("附件缺失或大小已变化，备份未完成。");
+      yield tarHeader(file.path,file.size);
+      const reader=object.body.getReader();
+      const Digest=(crypto as Crypto & {DigestStream?:new (alg:string) =>
+        WritableStream<Uint8Array> & {digest:Promise<ArrayBuffer>}}).DigestStream;
+      const stream=Digest?new Digest("SHA-256"):null;
+      const writer=stream?.getWriter();
+      const copy=stream?null:new Uint8Array(object.size);
+      let seen=0,done=false;
+      try{
+        while(true){
+          const next=await reader.read();
+          if(next.done){done=true;break;}
+          const chunk:Uint8Array=next.value;
+          if(seen+chunk.length>object.size)throw new Error("附件读取异常。");
+          if(writer)await writer.write(chunk);
+          else copy?.set(chunk,seen);
+          seen+=chunk.length;
+          if(chunk.length)yield chunk;
         }
-        controller.enqueue(new Uint8Array(1024));
-        controller.close();
-      } catch (error) {
-        controller.error(error);
+        if(seen!==object.size)throw new Error("附件传输不完整。");
+        await writer?.close();
+        checks[file.path]=stream?Array.from(new Uint8Array(await stream.digest),
+          b=>b.toString(16).padStart(2,"0")).join(""):await contentHash(copy!);
+      }finally{
+        if(!done)await reader.cancel().catch(()=>undefined);
+        reader.releaseLock();
+        writer?.releaseLock();
       }
+      const filePad=padding(file.size);
+      if(filePad)yield filePad;
+    }
+    const manifest=encoder.encode(JSON.stringify(checks));
+    yield tarHeader("checksums.json",manifest.length);
+    yield manifest;
+    const lastPad=padding(manifest.length);
+    if(lastPad)yield lastPad;
+    yield new Uint8Array(1024);
+    await complete();
+  }
+  const source=archive();
+  const body=new ReadableStream<Uint8Array>({
+    async pull(controller){
+      try{
+        const chunk=await source.next();
+        if(chunk.done)controller.close();else controller.enqueue(chunk.value);
+      }catch(error){controller.error(error);}
     },
+    async cancel(){await source.return(undefined);}
   });
+  return {body,length};
 }
 
 function parseTar(buffer: ArrayBuffer) {
@@ -320,6 +382,10 @@ function parseTar(buffer: ArrayBuffer) {
       .decode(header.slice(124, 136))
       .replace(/\0.*$/, "")
       .trim();
+    if (!/^[0-7]+$/.test(sizeText)||entries.has(name)||name.startsWith("/")||name.includes("..")||(header[156]!==0&&header[156]!==48))throw new Error("文件目录不正确或有重复项。");
+    const stored = Number.parseInt(decoder.decode(header.slice(148,156)).replace(/\0.*$/,"").trim(),8);
+    const actual = header.reduce((sum,b,i)=>sum+(i>=148&&i<156?32:b),0);
+    if (stored!==actual) throw new Error("备份目录校验失败。");
     const size = Number.parseInt(sizeText || "0", 8);
     if (!name || !Number.isFinite(size) || size < 0) {
       throw new Error("备份包结构损坏，无法读取文件目录。");
@@ -329,44 +395,116 @@ function parseTar(buffer: ArrayBuffer) {
     if (end > bytes.length) {
       throw new Error("备份包不完整，文件内容已被截断。");
     }
-    entries.set(name, bytes.slice(start, end));
+    entries.set(name, bytes.subarray(start, end));
     offset = start + Math.ceil(size / 512) * 512;
   }
+  if (bytes.length%512!==0 || offset+1024>bytes.length || !bytes.subarray(offset).every(b=>b===0))throw new Error("备份包末尾缺失或不正确。");
   return entries;
 }
 
+const strictDecoder=new TextDecoder("utf-8",{fatal:true});
+
 async function readBackupFile(file: File) {
-  if (file.size > MAX_RESTORE_SIZE) {
-    throw new Error("单次恢复包不能超过 500MB，请分批导入照片和数据。");
+  const buffer=await file.arrayBuffer();
+  const bytes=new Uint8Array(buffer);
+  const digest=await contentHash(bytes);
+  const metadata=file.name.toLowerCase().endsWith(".json");
+  const entries=metadata?new Map<string,Uint8Array>():parseTar(buffer);
+  const data=metadata?bytes:entries.get("data.json");
+  if(!data)throw new Error("备份包缺少 data.json。");
+  const bundle=JSON.parse(strictDecoder.decode(data)) as BackupBundle;
+  validateBackup(bundle);
+  if(!metadata){
+    if(bundle.integrity==="sha256"){
+      const expected=entries.get("checksums.json");
+      if(!expected)throw new Error("缺少完整性校验文件。");
+      entries.delete("checksums.json");
+      const checks=JSON.parse(strictDecoder.decode(expected));
+      if(!checks||typeof checks!=="object"||Array.isArray(checks)||Object.keys(checks).length!==entries.size)
+        throw new Error("附件校验清单不完整。");
+      for(const [path,content] of entries){
+        if(!Object.hasOwn(checks,path)||checks[path]!==await contentHash(content))
+          throw new Error("备份内容已损坏，请重新选择完整的文件。");
+      }
+    }else if(bundle.integrity!==undefined||entries.has("checksums.json")){
+      throw new Error("不支持的校验方式。");
+    }
+    if(entries.size!==bundle.files.length+1||bundle.files.some(f=>entries.get(f.path)?.length!==f.size))
+      throw new Error("备份包中的部分附件丢失或损坏。");
   }
-  if (file.name.toLowerCase().endsWith(".json")) {
-    return {
-      bundle: JSON.parse(await file.text()) as BackupBundle,
-      entries: new Map<string, Uint8Array>(),
-    };
-  }
-  const entries = parseTar(await file.arrayBuffer());
-  const data = entries.get("data.json");
-  if (!data) throw new Error("备份包缺少 data.json。");
-  return {
-    bundle: JSON.parse(decoder.decode(data)) as BackupBundle,
-    entries,
-  };
+  return {bundle,entries,digest};
 }
 
-function validateBackup(bundle: BackupBundle) {
+export function validateBackup(bundle: BackupBundle) {
   if (
     bundle?.format !== "richangyu-backup" ||
     bundle.schemaVersion !== 1 ||
     !bundle.tables ||
-    typeof bundle.tables !== "object"
+    typeof bundle.tables !== "object" || Array.isArray(bundle.tables) ||
+    typeof bundle.includePrivate!=="boolean" || !Array.isArray(bundle.files) ||
+    typeof bundle.createdAt!=="string" || !Number.isFinite(Date.parse(bundle.createdAt))
   ) {
     throw new Error("这不是受支持的日常屿备份包。");
   }
+  for(const [table,rows] of Object.entries(bundle.tables)){
+    if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(table) || ["__proto__","constructor","prototype"].includes(table) ||
+       !Array.isArray(rows)||rows.some(r=>!r||typeof r!=="object"||Array.isArray(r)))throw new Error("备份数据结构损坏。");
+  }
+  // Compare attachment metadata with the actual record before writing a byte.
+  const expected=collectFiles(bundle.tables);
+  if(expected.length!==bundle.files.length)throw new Error("文件清单与记录不匹配。");
+  const byPath=new Map(expected.map(x=>[x.path,x]));
+  const objectKeys=new Set<string>();
+  if(byPath.size!==expected.length)throw new Error("文件路径重复。");
+  for(const entry of bundle.files){
+    const known=byPath.get(entry?.path);
+    if(!known||Object.keys(known).some(k=>known[k as keyof BackupFile]!==entry[k as keyof BackupFile]) ||
+       !/^[\w.-]+$/.test(entry.rowId) || entry.rowId.includes("..") || !Number.isSafeInteger(entry.size) || entry.size<0 ||
+       !entry.objectKey || entry.objectKey.startsWith("/") || entry.objectKey.startsWith("backups/") || entry.objectKey.includes("..") ||
+       objectKeys.has(entry.objectKey) || /[\u0000-\u001f\\]/.test(entry.objectKey+entry.filename+entry.contentType) ||
+       !/^[\w.+-]+\/[\w.+-]+$/.test(entry.contentType))
+      throw new Error("备份附件与记录不符。");
+    objectKeys.add(entry.objectKey);
+    byPath.delete(entry.path);
+  }
+}
+
+async function authorizeBackup(request:Request){
+  const user=await getChatGPTUser();
+  if(!user?.email)return null;
+  const url=new URL(request.url);
+  if(request.headers.get("sec-fetch-site")==="cross-site" ||
+     (request.headers.has("origin")&&request.headers.get("origin")!==url.origin)||
+     (request.method==="POST"&&request.headers.get("origin")!==url.origin))return null;
+  const expected=request.headers.get("x-rcy-account");
+  if(expected!==null && expected!==encodeURIComponent(user.email))return null;
+  return user;
+}
+
+async function unlocked(request:Request,DB:D1Database,actor:string) {
+  if(request.headers.has("x-rcy-account"))return acceptsMobileGrant(DB,actor,request.headers.get("x-rcy-grant"));
+  return isPrivateVaultUnlocked(request, DB);
+}
+
+function hasProtectedRows(bundle:BackupBundle){
+  if(bundle.includePrivate)return true;
+  const visible=filterPrivateRows(bundle.tables,false);
+  return Object.entries(bundle.tables).some(([name,records])=>records.length!==(visible[name]?.length??0));
+}
+
+type ExistingRows = Map<string, {info:TableInfo[];keys:string[];rows:Map<string,JsonObject>}>;
+function rowKey(row:JsonObject,keys:string[]) {
+  if(!keys.length||keys.some(k=>!Object.hasOwn(row,k)||row[k]===null||
+    !["string","number"].includes(typeof row[k])||!String(row[k]).trim()))
+    throw new TypeError("记录缺少有效主键，无法安全合并。");
+  return JSON.stringify(keys.map(k=>String(row[k])));
 }
 
 async function previewBackup(DB: D1Database, bundle: BackupBundle) {
-  const currentTables = new Set(await listTables(DB));
+  const existing:ExistingRows=new Map();
+  const comparisons:string[]=[];
+  let protectedConflict=false;
+  const currentTables = new Set((await listTables(DB)).filter(t=>!internalTable(t)));
   let supportedRows = 0;
   let unsupportedRows = 0;
   let conflicts = 0;
@@ -384,21 +522,29 @@ async function previewBackup(DB: D1Database, bundle: BackupBundle) {
       continue;
     }
     supportedRows += rows.length;
-    const info = await tableInfo(DB, table);
+    const info = rows.length?await tableInfo(DB, table):[];
     const primaryKeys = info
       .filter((column) => column.pk > 0)
       .sort((left, right) => left.pk - right.pk)
       .map((column) => column.name);
     let tableConflicts = 0;
-    if (primaryKeys.length === 1 && rows.length) {
-      const key = primaryKeys[0];
-      const existing = await DB.prepare(
-        `SELECT ${safeIdentifier(key)} AS value FROM ${safeIdentifier(table)}`,
-      ).all<{ value: unknown }>();
-      const values = new Set(existing.results.map((row) => String(row.value)));
-      tableConflicts = rows.filter((row) =>
-        values.has(String(row[key])),
-      ).length;
+    if(rows.length){
+      const actual = await DB.prepare("SELECT * FROM "+safeIdentifier(table)).all<JsonObject>();
+      const before = new Map(actual.results.map(row=>[rowKey(row,primaryKeys),row]));
+      const seen=new Set<string>();
+      const affected=new Map<string,JsonObject>();
+      for(const row of rows){
+        const id=rowKey(row,primaryKeys);
+        if(seen.has(id))throw new TypeError("同一份备份里出现重复主键，已停止。");
+        seen.add(id);
+        const previous=before.get(id);
+        if(!previous)continue;
+        tableConflicts++;
+        affected.set(id,previous);
+        if(table==="life_events" && Number(previous.is_private)===1)protectedConflict=true;
+      }
+      existing.set(table,{info,keys:primaryKeys,rows:affected});
+      if(affected.size)comparisons.push(await contentHash(JSON.stringify([table,[...affected]])));
     }
     conflicts += tableConflicts;
     tablePreview.push({
@@ -408,7 +554,7 @@ async function previewBackup(DB: D1Database, bundle: BackupBundle) {
       supported,
     });
   }
-  return {
+  const summary = {
     createdAt: bundle.createdAt,
     includePrivate: bundle.includePrivate,
     supportedTables: tablePreview.filter((item) => item.supported).length,
@@ -425,6 +571,7 @@ async function previewBackup(DB: D1Database, bundle: BackupBundle) {
       conflicts ? `${conflicts} 行与现有主键相同，需要选择冲突策略。` : "",
     ].filter(Boolean),
   };
+  return {summary,existing,comparisons,protectedConflict};
 }
 
 const restoreOrder = [
@@ -437,13 +584,17 @@ const restoreOrder = [
   "automations",
   "automation_runs",
   "automation_messages",
+  "notification_deliveries",
+  "device_sessions",
   "financial_accounts",
   "side_hustle_clients",
   "side_hustle_projects",
   "collections",
   "inbox_items",
   "schedule_events",
+  "tasks",
   "feed_sources",
+  "feed_source_health",
   "research_papers",
   "job_organizations",
   "job_postings",
@@ -461,12 +612,16 @@ const restoreOrder = [
   "schedule_rule_settings",
   "schedule_instances",
   "schedule_exceptions",
+  "task_focus_sessions",
+  "task_schedule_links",
   "work_sessions",
   "receivables",
   "finance_transactions",
   "settlements",
   "finance_documents",
   "meal_items",
+  "meal_corrections",
+  "nutrition_food_memory",
   "meal_media",
   "feed_items",
   "paper_signals",
@@ -485,96 +640,180 @@ function orderedTables(tables: string[]) {
   );
 }
 
-async function restoreRows(
+export async function restoreRows(
   DB: D1Database,
   bundle: BackupBundle,
   strategy: "skip" | "overwrite",
+  previous?:ExistingRows,
 ) {
-  const currentTables = new Set(await listTables(DB));
-  let restored = 0;
-  let skipped = 0;
-  let unsupported = 0;
-
-  for (const table of orderedTables(Object.keys(bundle.tables))) {
-    const rows = bundle.tables[table] ?? [];
-    if (!currentTables.has(table) || table === "backup_operations") {
-      unsupported += rows.length;
-      continue;
-    }
-    const info = await tableInfo(DB, table);
-    const allowedColumns = new Set(info.map((column) => column.name));
-    const primaryKeys = info
-      .filter((column) => column.pk > 0)
-      .sort((left, right) => left.pk - right.pk)
-      .map((column) => column.name);
-    for (const row of rows) {
-      const columns = Object.keys(row).filter((column) =>
-        allowedColumns.has(column),
-      );
-      if (!columns.length) {
-        skipped += 1;
-        continue;
-      }
-      const quotedColumns = columns.map(safeIdentifier).join(", ");
-      const placeholders = columns.map(() => "?").join(", ");
-      const updateColumns = columns.filter(
-        (column) => !primaryKeys.includes(column),
-      );
-      const conflictClause =
-        strategy === "overwrite" && primaryKeys.length && updateColumns.length
-          ? ` ON CONFLICT(${primaryKeys
-              .map(safeIdentifier)
-              .join(", ")}) DO UPDATE SET ${updateColumns
-              .map(
-                (column) =>
-                  `${safeIdentifier(column)} = excluded.${safeIdentifier(column)}`,
-              )
-              .join(", ")}`
-          : "";
-      const insertMode =
-        strategy === "skip" || !conflictClause ? "INSERT OR IGNORE" : "INSERT";
-      const statement = DB.prepare(
-        `${insertMode} INTO ${safeIdentifier(table)}
-         (${quotedColumns}) VALUES (${placeholders})${conflictClause}`,
-      ).bind(...columns.map((column) => bindable(row[column])));
-      try {
-        const result = await statement.run();
-        if (Number(result.meta?.changes) > 0) restored += 1;
-        else skipped += 1;
-      } catch {
-        skipped += 1;
+  const existing=previous??(await previewBackup(DB,bundle)).existing;
+  const writes:D1PreparedStatement[]=[];
+  const guards:D1PreparedStatement[]=[];
+  let skipped=0,unsupported=0;
+  for(const table of orderedTables(Object.keys(bundle.tables))){
+    const rows=bundle.tables[table]??[];
+    if(!rows.length)continue;
+    const state=existing.get(table);
+    if(!state){unsupported+=rows.length;continue;}
+    const {info,keys}=state;
+    const allowed=new Set(info.map(column=>column.name));
+    const name=safeIdentifier(table);
+    for(const row of rows){
+      const prior=state.rows.get(rowKey(row,keys));
+      if(prior&&strategy==="skip"){skipped++;continue;}
+      const columns=Object.keys(row).filter(k=>allowed.has(k));
+      if(prior){
+        // All guards run before all writes in the same D1 batch. A stale
+        // comparison aborts the batch, including rows processed earlier.
+        const names=Object.keys(prior);
+        const test=names.map(k=>safeIdentifier(k)+" IS ?").join(" AND ");
+        guards.push(DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM "+name+" WHERE "+test+
+          ") THEN 1 ELSE json('changed since preview') END AS current_row")
+          .bind(...names.map(k=>bindable(prior[k]))));
+        const edits=columns.filter(k=>!keys.includes(k));
+        if(!edits.length){skipped++;continue;}
+        writes.push(DB.prepare("UPDATE "+name+" SET "+edits.map(k=>safeIdentifier(k)+"=?").join(", ")+
+          " WHERE "+keys.map(k=>safeIdentifier(k)+" IS ?").join(" AND "))
+          .bind(...[...edits,...keys].map(k=>bindable(row[k]))));
+      }else{
+        // On overwrite a row created after preview must cause rollback, not
+        // become a new target. On merge even a simultaneous insert is kept.
+        writes.push(DB.prepare("INSERT INTO "+name+" ("+columns.map(safeIdentifier).join(",")+
+          ") VALUES ("+columns.map(()=>"?").join(",")+")"+
+          (strategy==="skip"?" ON CONFLICT DO NOTHING":""))
+          .bind(...columns.map(k=>bindable(row[k]))));
       }
     }
   }
-  return { restored, skipped, unsupported };
+  if(!writes.length)return {restored:0,skipped,unsupported};
+  const statements=[DB.prepare("PRAGMA defer_foreign_keys=ON"),...guards,...writes];
+  const result=await DB.batch(statements);
+  if(result.length!==statements.length||result.some(r=>!r.success))throw new Error("恢复写入结果未确认。");
+  const restored=result.slice(1+guards.length).filter(r=>Number(r.meta.changes)>0).length;
+  return {restored,skipped:skipped+writes.length-restored,unsupported};
 }
 
-async function restoreFiles(
-  MEDIA: R2Bucket,
-  bundle: BackupBundle,
-  entries: Map<string, Uint8Array>,
-  strategy: "skip" | "overwrite",
-) {
-  let restored = 0;
-  let skipped = 0;
-  let missing = 0;
-  for (const file of bundle.files ?? []) {
-    const bytes = entries.get(file.path);
-    if (!bytes) {
-      missing += 1;
-      continue;
+type FileChecks = Record<string,string>;
+type StagedFiles = Map<string,string>;
+
+function parseManifest(raw:FormDataEntryValue | null,bundle:BackupBundle,metadataDigest:string) {
+  if(typeof raw!=="string" || raw.length>2*1024*1024)throw new TypeError();
+  const checks = JSON.parse(raw) as FileChecks;
+  if (!checks || typeof checks!=="object" || Array.isArray(checks) ||
+      checks["data.json"]!==metadataDigest || Object.keys(checks).length!==bundle.files.length+1 ||
+      bundle.files.some(f=>f.size>attachmentLimit || !Object.hasOwn(checks,f.path) ||
+        typeof checks[f.path]!=="string" || !/^[0-9a-f]{64}$/.test(checks[f.path])) ||
+      bundle.files.reduce((total,f)=>total+f.size,0)>archiveLimit) throw new TypeError();
+  return checks;
+}
+
+function partRequired(file:BackupFile,existing:ExistingRows,strategy:"skip"|"overwrite") {
+  const state=existing.get(file.table);
+  if(!state)return false;
+  const previous=state.rows.get(rowKey({id:file.rowId},state.keys));
+  if(!previous || strategy==="overwrite")return true;
+  return previous.object_key===file.objectKey && previous.size===file.size && previous.content_type===file.contentType;
+}
+
+// A retry can reuse exactly the same bytes, scoped to the actor, preview and
+// merge strategy. A client cannot supply an object key for a new database row.
+async function transferParts(MEDIA:R2Bucket, bundle:BackupBundle, checks:FileChecks, stamp:string,
+  strategy:"skip"|"overwrite", existing:ExistingRows, uploads:Map<number,File>|null) {
+  const staged:StagedFiles=new Map();
+  const indices=uploads?[...uploads.keys()]:bundle.files.map((_,i)=>i);
+  for (const i of indices) {
+    const file=bundle.files[i], upload=uploads?.get(i);
+    if(!file || (upload && upload.size!==file.size))throw new TypeError();
+    if(!partRequired(file,existing,strategy))continue;
+    const state=existing.get(file.table)!;
+    if (strategy==="skip" && state.rows.has(rowKey({id:file.rowId},state.keys)) &&
+        await MEDIA.head(file.objectKey))continue;
+    const digest=checks[file.path];
+    const binding=await contentHash(JSON.stringify(["restore-v1",stamp,strategy,i,digest]));
+    const objectKey="restored-parts/"+binding;
+    if (upload) {
+      const bytes=await upload.arrayBuffer();
+      if(await contentHash(new Uint8Array(bytes))!==digest)throw new TypeError();
+      const stored=await MEDIA.put(objectKey,bytes,{
+        onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:file.contentType},
+        customMetadata:{binding},
+      });
+      if(stored)continue;
     }
-    if (strategy === "skip" && (await MEDIA.get(file.objectKey))) {
-      skipped += 1;
-      continue;
-    }
-    await MEDIA.put(file.objectKey, bytes.slice().buffer as ArrayBuffer, {
-      httpMetadata: { contentType: file.contentType },
-      customMetadata: { originalName: file.filename },
-    });
-    restored += 1;
+    const head=await MEDIA.head(objectKey);
+    if(!head || head.size!==file.size || head.customMetadata?.binding!==binding)throw new TypeError();
+    staged.set(file.path,objectKey);
   }
-  return { restored, skipped, missing };
+  return staged;
+}
+
+// Uploaded bytes are staged under fresh, private object keys. A backup cannot
+// point a new row at somebody else's existing object, even with a forged key.
+// If the database rejects the batch, staged objects are not referenced.
+async function prepareAttachments(
+  MEDIA:R2Bucket, bundle:BackupBundle, entries:Map<string,Uint8Array>,
+  strategy:"skip"|"overwrite", existing:ExistingRows, staged?:StagedFiles,
+){
+  let restored=0,skipped=0,missing=0,omitted=0;
+  const missingMedia=new Set<string>();
+  const files=new Map(bundle.files.map(f=>[f.table+"|"+f.rowId,f]));
+  for(const table of fileTables){
+    if(!existing.has(table))continue;
+    const state=existing.get(table)!;
+    const keep:JsonObject[]=[];
+    for(const row of bundle.tables[table]){
+      const file=files.get(table+"|"+row.id);
+      if(!file){
+        if(row.object_key!=null && row.object_key!=="")throw new Error("附件路径不完整。");
+        keep.push(row);continue;
+      }
+      const before=state.rows.get(rowKey(row,state.keys));
+      const data=entries.get(file.path);
+      const prepared=staged?.get(file.path);
+      if(before && (strategy==="skip" || (!data && !prepared))){
+        // A new file cannot replace an existing attachment on a merge.
+        // Only fill missing bytes for the exact same registered attachment.
+        if((data||prepared) && before.object_key===file.objectKey && before.size===file.size &&
+            before.content_type===file.contentType && !(await MEDIA.head(file.objectKey))){
+          const value = data ? data.slice().buffer as ArrayBuffer : (await MEDIA.get(prepared!))?.body;
+          if(!value) throw new Error("附件未就绪。");
+          const filled=await MEDIA.put(file.objectKey,value,{
+            onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:file.contentType}
+          });
+          if(filled)restored++;else skipped++;
+        }else skipped++;
+        omitted++;continue;
+      }
+      if(prepared){
+        keep.push({...row,object_key:prepared});
+        restored++;continue;
+      }
+      if(!data){
+        if(table==="media")missingMedia.add(file.rowId);
+        omitted++;missing++;continue;
+      }
+      const stagingKey="restored/"+table+"/"+crypto.randomUUID();
+      const stored=await MEDIA.put(stagingKey,data.slice().buffer as ArrayBuffer,{
+        onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:file.contentType}
+      });
+      if(!stored)throw new Error("新附件未保存。");
+      keep.push({...row,object_key:stagingKey});
+      restored++;
+    }
+    bundle.tables[table]=keep;
+  }
+  if(missingMedia.size){
+    for(const name of ["photo_metadata","photo_insights"]){
+      const all=bundle.tables[name]??[];
+      const retained=all.filter(r=>!missingMedia.has(String(r.media_id)));
+      omitted+=all.length-retained.length;
+      bundle.tables[name]=retained;
+    }
+    for(const story of bundle.tables.photo_stories??[]){
+      if(missingMedia.has(String(story.cover_media_id)))story.cover_media_id=null;
+    }
+  }
+  return {restored,skipped,missing,omitted};
 }
 
 export async function logOperation(
@@ -616,6 +855,8 @@ export async function logOperation(
 
 export async function GET(request: Request) {
   try {
+    const actor=await authorizeBackup(request);
+    if(!actor)return Response.json({error:"请先在当前账号中打开工作台。"},{status:403});
     await ensureIntelligenceSchema();
     const { DB, MEDIA } = getLifeBindings();
     const url = new URL(request.url);
@@ -639,15 +880,21 @@ export async function GET(request: Request) {
           note: row.note,
           createdAt: databaseIso(row.created_at),
         })),
-      });
+      },{headers:{"cache-control":"private, no-store"}});
     }
 
     const includePrivate = boolean(url.searchParams.get("includePrivate"));
-    if (includePrivate && !(await isPrivateVaultUnlocked(request, DB))) {
+    if (includePrivate && !(await unlocked(request, DB,request.headers.get("oai-authenticated-user-id")||actor.email))) {
       return Response.json(
         { error: "导出私密内容前需要先解锁私密空间。" },
-        { status: 403 },
+        { status: 403, headers:{"cache-control":"private, no-store"} },
       );
+    }
+    if (format === "check") {
+      return Response.json({ready:true}, {headers:{"cache-control":"private, no-store"}});
+    }
+    if (format !== "json" && format !== "tar") {
+      return Response.json({error:"不支持的备份格式。"},{status:400});
     }
     const bundle = await createBackup(DB, includePrivate);
     const date = new Date().toISOString().slice(0, 10);
@@ -670,11 +917,8 @@ export async function GET(request: Request) {
         },
       });
     }
-    if (format !== "tar") {
-      return Response.json({ error: "不支持的备份格式。" }, { status: 400 });
-    }
     const filename = `richangyu-full-backup-${date}.tar`;
-    await logOperation(DB, {
+    const archive=backupTarStream(bundle,MEDIA,()=>logOperation(DB, {
       operationType: "export",
       scope: "full",
       filename,
@@ -682,52 +926,84 @@ export async function GET(request: Request) {
       rowCount: bundle.counts.rows,
       fileCount: bundle.counts.files,
       includePrivate,
-    });
-    return new Response(backupTarStream(bundle, MEDIA), {
+    }));
+    return new Response(archive.body, {
       headers: {
         "content-type": "application/x-tar",
+        "x-rcy-archive-bytes": String(archive.length),
         "content-disposition": `attachment; filename="${filename}"`,
         "cache-control": "private, no-store",
         "x-richangyu-row-count": String(bundle.counts.rows),
         "x-richangyu-file-count": String(bundle.counts.files),
       },
     });
-  } catch (error) {
+  } catch {
     return Response.json(
-      {
-        error: error instanceof Error ? error.message : "创建备份失败。",
-      },
-      { status: 500 },
+      {error:"未能准备备份，请稍后重试。"},
+      {status:503,headers:{"cache-control":"private, no-store"}},
     );
   }
 }
 
 export async function POST(request: Request) {
   try {
+    const actor=await authorizeBackup(request);
+    if(!actor)return Response.json({error:"请先在当前账号中打开工作台。"},{status:403});
     await ensureIntelligenceSchema();
     const { DB, MEDIA } = getLifeBindings();
-    const form = await request.formData();
+    const mobile=request.headers.has("x-rcy-account");
+    const length=Number(request.headers.get("content-length"));
+    if(length>directTransferLimit+65536)return Response.json({error:"单次上传内容超过 24 MB，请通过新版网页选择完整 TAR 文件。"},{status:413});
+    let form:FormData;
+    try {form=await request.formData();}
+    catch{return Response.json({error:"未能读取备份文件，请重新选择。"},{status:400});}
+    const keys=Array.from(form.keys());
     const action = text(form.get("action"), 30);
+    const multipart = !mobile && form.has("manifest");
+    const isPart = multipart && action==="stage";
+    const allowed=["backup","action","confirmation","previewStamp","strategy"];
+    if(multipart)allowed.push("manifest");
+    if(new Set(keys).size!==keys.length || keys.some(k=>!allowed.includes(k)&&!(isPart&&/^part-(0|[1-9]\d{0,4})$/.test(k))))
+      return Response.json({error:"备份表单有重复或未支持的内容。"},{status:422});
     const file = form.get("backup");
     if (!(file instanceof File) || !file.size) {
       return Response.json({ error: "请选择备份文件。" }, { status: 400 });
     }
-    const { bundle, entries } = await readBackupFile(file);
-    validateBackup(bundle);
+    if(file.size>directTransferLimit || (multipart && (file.size>metadataLimit || file.name!=="data.json")))
+      return Response.json({error:"备份目录过大，或上传内容超过限制。请保留原始文件。"},{status:413});
+    let parsed;
+    try {parsed=await readBackupFile(file);}
+    catch{return Response.json({error:"文件不完整、内容校验失败或格式不支持。请选择原始的日常屿 JSON 或 TAR 备份，没有写入数据。"},{status:422});}
+    const {bundle,entries}=parsed;
+    let checks:FileChecks|undefined;
+    let digest=parsed.digest;
+    if(multipart){
+      try {
+        checks=parseManifest(form.get("manifest"),bundle,digest);
+        digest=await contentHash(JSON.stringify(["multipart-v1",digest,checks]));
+      }catch{
+        return Response.json({error:"备份目录与校验清单不匹配，请重新选择原始文件。"},{status:422});
+      }
+    }
+    const withFiles=!!checks || entries.size>0;
     if (
-      bundle.includePrivate &&
-      !(await isPrivateVaultUnlocked(request, DB))
+      hasProtectedRows(bundle) &&
+      !(await unlocked(request, DB,request.headers.get("oai-authenticated-user-id")||actor.email))
     ) {
       return Response.json(
         { error: "恢复含私密内容的备份前需要先解锁私密空间。" },
         { status: 403 },
       );
     }
-    const preview = await previewBackup(DB, bundle);
+    const {summary,existing,comparisons,protectedConflict}=await previewBackup(DB,bundle);
+    if(!withFiles && bundle.files.length) summary.warnings.push("JSON 只包含附件目录。没有原文件的条目会跳过，请使用 TAR 备份补回。");
+    if(withFiles && !bundle.integrity)summary.warnings.push("旧版备份不含逐文件校验信息。请确认来源可信。");
+    const preview={...summary,includePrivate:hasProtectedRows(bundle),hasAttachments:withFiles,
+      stamp:await contentHash(JSON.stringify([request.headers.get("oai-authenticated-user-id")||actor.email,digest,summary,comparisons]))};
     if (action === "preview") {
-      return Response.json({ preview });
+      return Response.json({ preview },{headers:{"cache-control":"private, no-store"}});
     }
-    if (action !== "restore") {
+    if (action !== "restore" && !isPart) {
       return Response.json({ error: "不支持的恢复操作。" }, { status: 400 });
     }
     if (text(form.get("confirmation"), 20) !== "RESTORE") {
@@ -736,18 +1012,48 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+    if(form.get("previewStamp")!==preview.stamp)
+      return Response.json({error:"备份文件或工作台内容已变化，请重新预览。"},{status:409});
     const strategy =
-      text(form.get("strategy"), 20) === "overwrite" ? "overwrite" : "skip";
-    const rowResult = await restoreRows(DB, bundle, strategy);
-    const fileResult = await restoreFiles(MEDIA, bundle, entries, strategy);
+      !mobile && text(form.get("strategy"), 20) === "overwrite" ? "overwrite" : "skip";
+    if(strategy==="overwrite"&&protectedConflict&&!await unlocked(request,DB,request.headers.get("oai-authenticated-user-id")||actor.email))
+      return Response.json({error:"覆盖目标中有私密记录，请先解锁私密空间。"},{status:403});
+    let staged:StagedFiles|undefined;
+    if(checks){
+      const uploads=new Map<number,File>();
+      if(isPart){
+        let total=0;
+        for(const key of keys.filter(k=>k.startsWith("part-"))){
+          const value=form.get(key);
+          if(!(value instanceof File)) throw new TypeError();
+          total+=value.size;
+          uploads.set(Number(key.slice(5)),value);
+        }
+        if(!uploads.size || uploads.size>40 || total>attachmentLimit)throw new TypeError();
+      }
+      try {
+        staged=await transferParts(MEDIA,bundle,checks,preview.stamp,strategy,existing,isPart?uploads:null);
+      } catch {
+        return Response.json({error:"附件尚未传完或校验不通过，未合并记录。请重新选择原始文件。"}, {status:422});
+      }
+      if(isPart)return Response.json({received:uploads.size},{headers:{"cache-control":"private, no-store"}});
+    }
+    let fileResult,rowResult;
+    try {
+      fileResult=await prepareAttachments(MEDIA,bundle,entries,strategy,existing,staged);
+      rowResult=await restoreRows(DB,bundle,strategy,existing);
+      rowResult.skipped+=fileResult.omitted;
+    }catch{
+      return Response.json({error:"无法确认整批恢复。请检查附件与数据关联，刷新工作台核对后重新预览。"},{status:409});
+    }
     await logOperation(DB, {
       operationType: "restore",
-      scope: entries.size ? "full" : "metadata",
-      filename: file.name,
+      scope: withFiles ? "full" : "metadata",
+      filename: multipart?"richangyu-large-backup.tar":file.name,
       tableCount: preview.supportedTables,
       rowCount: rowResult.restored,
       fileCount: fileResult.restored,
-      includePrivate: bundle.includePrivate,
+      includePrivate: preview.includePrivate,
       strategy,
       note: `跳过 ${rowResult.skipped} 行、${fileResult.skipped} 个文件；缺失 ${fileResult.missing} 个文件。`,
     });
@@ -764,11 +1070,7 @@ export async function POST(request: Request) {
       missingFiles: fileResult.missing,
     });
   } catch (error) {
-    return Response.json(
-      {
-        error: error instanceof Error ? error.message : "恢复备份失败。",
-      },
-      { status: 500 },
-    );
+    if(error instanceof TypeError)return Response.json({error:"备份记录不完整或有重复项，请检查来源并重新预览。"},{status:422});
+    return Response.json({error:"暂时无法完成此操作，请刷新备份历史核对。"},{status:503});
   }
 }

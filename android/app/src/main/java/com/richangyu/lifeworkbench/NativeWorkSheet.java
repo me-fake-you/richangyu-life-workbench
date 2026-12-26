@@ -26,7 +26,10 @@ final class NativeWorkSheet {
         prefs=activity.getSharedPreferences("native_workbench",Context.MODE_PRIVATE);
     }
     boolean isBusy(){return busy;}
-    private String pending(){return prefs.getString("work_pending:"+scope,"");}
+    private String pending(){
+        try{return NativeProtectedStorage.read(prefs,"work_pending:"+scope,"work","");}
+        catch(IllegalStateException error){return "unreadable";}
+    }
     private TextView label(String value,int size){return NativeUi.label(activity,value,size,NativeUi.INK,false);}
     private Button button(String value,boolean primary,Runnable action){
         Button button=NativeUi.button(activity,value,primary);button.setOnClickListener(v->action.run());return button;
@@ -185,7 +188,7 @@ final class NativeWorkSheet {
                 if(!canWrite())return;
                 try{
                     JSONObject request=new JSONObject().put("requestId",UUID.randomUUID().toString()).put("action",action).put("payload",values);
-                    if(!prefs.edit().putString("work_pending:"+scope,request.toString()).commit()){notice("\u672c\u673a\u672a\u4fdd\u5b58\u64cd\u4f5c\u7f16\u53f7\uff0c\u6ca1\u6709\u8054\u7f51\u63d0\u4ea4\u3002");return;}
+                    if(!NativeProtectedStorage.write(prefs,"work_pending:"+scope,"work",request.toString())){notice("\u672c\u673a\u672a\u4fdd\u5b58\u64cd\u4f5c\u7f16\u53f7\uff0c\u6ca1\u6709\u8054\u7f51\u63d0\u4ea4\u3002");return;}
                     if(editor!=null)editor.dismiss();send(request);
                 }catch(Exception e){notice("\u65e0\u6cd5\u51c6\u5907\u64cd\u4f5c");}
             }).show();
@@ -202,7 +205,8 @@ final class NativeWorkSheet {
                     notice(receipt.optBoolean("alreadyApplied")?"\u5df2\u6838\u5bf9\u539f\u64cd\u4f5c\uff0c\u6ca1\u6709\u91cd\u590d\u8bb0\u8d26\u3002":"\u5df2\u4fdd\u5b58\uff1b\u5f85\u6536\u4e0e\u5230\u8d26\u72b6\u6001\u5df2\u66f4\u65b0\u3002");host.onSaved();load();return;
                 }
                 if(expected&&code>=400&&code<500){
-                    prefs.edit().remove("work_pending:"+scope).commit();status.setText("\u672a\u4fdd\u5b58\uff1a"+receipt.optString("error")+"\uff1b\u8bf7\u91cd\u65b0\u540c\u6b65\u540e\u6838\u5bf9\u3002");load();return;
+                    if(!prefs.edit().remove("work_pending:"+scope).commit())throw new Exception();
+                    status.setText(status.getContext().getString(R.string.work_rejected, receipt.optString("error")));load();return;
                 }
             }catch(Exception ignored){}
             status.setText("\u7ed3\u679c\u5f85\u6838\u5bf9\uff0c\u4fdd\u7559\u539f\u7f16\u53f7\uff0c\u4e0d\u81ea\u52a8\u91cd\u53d1\u3002");render();

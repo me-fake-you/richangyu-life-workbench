@@ -29,8 +29,8 @@ if (status.trim()) {
   throw new Error("工作区仍有未提交修改。请先提交并验证，再生成公开源码包。");
 }
 
-const files = runGit(["ls-files"])
-  .split(/\r?\n/)
+const files = runGit(["ls-files","-z"])
+  .split("\0")
   .filter(Boolean);
 const forbiddenFiles = [".env.local", ".env", ".openai/hosting.json"];
 for (const filename of forbiddenFiles) {
@@ -39,7 +39,16 @@ for (const filename of forbiddenFiles) {
   }
 }
 
+for (const filename of files) {
+  if (/\.(?:keystore|jks|p12|key|pem|apk|aab|sqlite3?|db)$/i.test(filename) ||
+      /(?:^|\/)(?:local\.properties|\.dev\.vars|\.env(?:\.[^/]+)?|google-services\.json)$/i.test(filename) &&
+        !/\.(?:example|sample|template)$/i.test(filename)) {
+    throw new Error(`拒绝导出本地配置、私钥或构建产物 ${filename}`);
+  }
+}
+
 const textExtensions = new Set([
+  ".java", ".kt", ".gradle", ".kts", ".xml", ".properties", ".ps1", ".sh",
   ".css",
   ".html",
   ".js",

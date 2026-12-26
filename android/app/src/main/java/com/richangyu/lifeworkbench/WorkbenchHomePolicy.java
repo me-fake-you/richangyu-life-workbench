@@ -16,5 +16,12 @@ final class WorkbenchHomePolicy {
             || fontScale <= 0 || fontScale > 1.2f;
     }
 
+    static boolean cancelled(String status) {
+        return "已取消".equals(status)||"cancelled".equals(status)||"canceled".equals(status);
+    }
+    static boolean done(String status) {
+        return "已完成".equals(status)||"done".equals(status)||"completed".equals(status);
+    }
+
     private WorkbenchHomePolicy() { }
 }

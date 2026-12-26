@@ -1,3 +1,4 @@
+import { attachmentHeaders } from "../../../../lib/attachment-response";
 import { ensureLifeSchema, getLifeBindings } from "../../../../lib/life-store";
 import { isPrivateVaultUnlocked } from "../../../../lib/private-vault";
 
@@ -13,7 +14,7 @@ export async function GET(
       `SELECT m.object_key, m.filename, m.content_type, e.is_private
        FROM media m
        JOIN life_events e ON e.id = m.event_id
-       WHERE m.id = ?`,
+       WHERE m.id = ? AND e.deleted_at IS NULL`,
     )
       .bind(id)
       .first<{
@@ -31,17 +32,7 @@ export async function GET(
     }
     const object = await MEDIA.get(row.object_key);
     if (!object) return new Response("照片文件不存在", { status: 404 });
-
-    const headers = new Headers();
-    object.writeHttpMetadata(headers);
-    headers.set("content-type", row.content_type);
-    headers.set("cache-control", "private, max-age=31536000, immutable");
-    headers.set(
-      "content-disposition",
-      `inline; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
-    );
-    if (object.httpEtag) headers.set("etag", object.httpEtag);
-    return new Response(object.body, { headers });
+    return new Response(object.body, { headers: attachmentHeaders(row.filename,row.content_type) });
   } catch {
     return new Response("读取照片失败", { status: 500 });
   }

@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONObject;
 
-/** One explicitly submitted operation per account/origin. App sandbox, not encrypted storage. */
+/** One explicitly submitted operation per account/origin. Local writes are encrypted before transmission. */
 final class NativeManagementStore {
     private final SharedPreferences preferences;
     private final String key;
@@ -17,7 +17,7 @@ final class NativeManagementStore {
     boolean hasPending() { return preferences.contains(key); }
     JSONObject read() {
         try {
-            String raw = preferences.getString(key, "");
+            String raw = NativeProtectedStorage.read(preferences, key, "management", "");
             if (raw == null || raw.length() > 60000) return null;
             JSONObject item = new JSONObject(raw);
             if (!WorkbenchTaskWritePolicy.requestId(item.optString("requestId")) ||
@@ -30,7 +30,7 @@ final class NativeManagementStore {
     @SuppressLint("ApplySharedPref")
     boolean save(JSONObject item) {
         if (hasPending() || item == null) return false;
-        return preferences.edit().putString(key, item.toString()).commit();
+        return NativeProtectedStorage.write(preferences, key, "management", item.toString());
     }
     @SuppressLint("ApplySharedPref")
     boolean clear(String requestId) {

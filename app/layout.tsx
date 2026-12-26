@@ -14,7 +14,6 @@ import "./mobile-experience.css";
 import "./task.css";
 import "./workbench-refresh.css";
 import { PwaProvider } from "./pwa-client";
-import { WorkbenchAssistant } from "./workbench-assistant";
 import "./workbench-assistant.css";
 import "./workbench-polish.css";
 
@@ -77,7 +76,6 @@ export default function RootLayout({
           跳到主要内容
         </a>
         <PwaProvider>{children}</PwaProvider>
-        <WorkbenchAssistant />
       </body>
     </html>
   );

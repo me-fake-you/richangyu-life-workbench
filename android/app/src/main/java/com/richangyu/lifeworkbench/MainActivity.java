@@ -81,6 +81,9 @@ public class MainActivity extends AppCompatActivity {
     private NativeTaskSheet taskSheet;
     private NativeLifeDataSheet lifeDataSheet;
     private NativeManagementSheet managementSheet;
+    private NativeContentSheet contentSheet;
+    private NativeDeskSheet deskSheet;
+    private NativeBackupTransfer fileTransfer;
     private NativeWorkSheet workSheet;
     private NativeDraftSheet draftSheet;
     private NativeDraftStore drafts;
@@ -144,9 +147,9 @@ public class MainActivity extends AppCompatActivity {
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
         nutritionPhotoPicker = new NativeNutritionPhotoPicker(this);
+        fileTransfer = new NativeBackupTransfer(this);
         getWindow().setStatusBarColor(CREAM);
         getWindow().setNavigationBarColor(Color.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
         SharedPreferences prefs = getSharedPreferences("native_workbench", MODE_PRIVATE);
         deviceId = prefs.getString("device_id", "");
@@ -226,8 +229,14 @@ public class MainActivity extends AppCompatActivity {
         TextView brand = text("日常屿", 22, INK);
         brand.setTypeface(NativeUi.DISPLAY);
         identity.addView(brand);
-        identity.addView(text("生活工作台", 13, MUTED));
+        brand.setContentDescription("日常屿生活工作台");
         header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+        FrameLayout menu=new FrameLayout(this);
+        menu.setContentDescription("全部功能菜单");menu.setFocusable(true);
+        menu.setBackground(NativeUi.touch(this,Color.TRANSPARENT,14,Color.TRANSPARENT));
+        menu.addView(new NativeUi.IconView(this,"grid",GREEN),new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));
+        menu.setOnClickListener(v->selectTab("features".equals(tab)?"home":"features"));
+        header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(48)));
         syncLabel = text(WorkbenchBindingPolicy.entryState(baseUrl) == WorkbenchBindingPolicy.EntryState.NEEDS_BINDING
             ? "待绑定" : "等待授权", 12, GREEN);
         syncLabel.setGravity(Gravity.CENTER);
@@ -235,7 +244,7 @@ public class MainActivity extends AppCompatActivity {
         syncLabel.setMaxLines(2);
         syncLabel.setPadding(dp(12), dp(9), dp(12), dp(9));
         syncLabel.setBackground(NativeUi.touch(this, PALE_GREEN, 16, Color.TRANSPARENT));
-        syncLabel.setOnClickListener(v -> sync());
+        syncLabel.setOnClickListener(v -> {if(baseUrl.isEmpty())showBinding();else sync();});
         header.addView(syncLabel, new LinearLayout.LayoutParams(-2, -2));
         shell.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
@@ -266,6 +275,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void selectTab(String key) {
         if ("ai".equals(key)) { showAi(); return; }
+        if("features".equals(key)&&!"features".equals(tab)){
+            featureQuery="";featureScope=NativeFeatureCatalog.Scope.ALL;
+        }
         tab = key;
         render();
     }
@@ -292,7 +304,7 @@ public class MainActivity extends AppCompatActivity {
 
     private LinearLayout page() {
         LinearLayout body = NativeUi.column(this);
-        body.setPadding(dp(18), dp(12), dp(18), dp(28));
+        body.setPadding(dp(16), dp(4), dp(16), dp(26));
         return body;
     }
 
@@ -337,89 +349,114 @@ public class MainActivity extends AppCompatActivity {
         lastRenderedTab = tab;
     }
 
+    private void addIslandHeader(LinearLayout body,long now,int records,int completed,int total){
+        SimpleDateFormat date=new SimpleDateFormat("M月d日  EEEE",Locale.CHINA);
+        TimeZone zone=TimeZone.getTimeZone("Asia/Shanghai");
+        date.setTimeZone(zone);
+        Calendar current=Calendar.getInstance(zone,Locale.CHINA);current.setTimeInMillis(now);
+        int hour=current.get(Calendar.HOUR_OF_DAY);
+        boolean night=hour<6||hour>=19;
+        boolean narrow=homeActionsStacked();
+        FrameLayout panel=new FrameLayout(this);
+        panel.setBackground(NativeUi.shape(this,GREEN,22));
+        panel.setClipToOutline(true);
+        int width=getResources().getConfiguration().screenWidthDp;
+        int art=narrow?0:Math.min(195,Math.round(width*.37f));
+        if(art>0)panel.addView(new NativeUi.Island(this,night),new FrameLayout.LayoutParams(dp(art),-1,Gravity.END|Gravity.BOTTOM));
+        LinearLayout copy=NativeUi.column(this);
+        copy.setPadding(dp(18),dp(18),dp(Math.max(18,art-4)),dp(18));
+        copy.addView(text(data==null?"日常屿  /  安卓版":date.format(new Date(now))+"  ·  北京时间",12,0xFFD6E8DD));
+        String heading=data==null?(baseUrl.isEmpty()?"欢迎来到日常屿":"连接你的工作台"):
+            hour<6?"夜深了":hour<11?"早上好":hour<14?"中午好":hour<18?"下午好":"晚上好";
+        TextView h=text(heading,24,Color.WHITE);
+        h.setTypeface(NativeUi.DISPLAY);h.setPadding(0,dp(5),0,dp(7));copy.addView(h);
+        String detail=data==null?"日程、记录和账本，随手可用":
+            (total==0?"今天还没有安排":completed==total?"今天的安排已完成":"还剩 "+(total-completed)+" 项安排")
+            +(records==0?"":"  ·  "+records+" 条记录");
+        copy.addView(text(detail,13,0xFFEDF5E9));
+        panel.addView(copy,new FrameLayout.LayoutParams(-1,-2));
+        panel.setMinimumHeight(dp(118));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,0,0,dp(8));body.addView(panel,params);
+    }
+
     private void renderHome(LinearLayout body) {
-        JSONObject user = data == null ? null : data.optJSONObject("user");
-        long now = System.currentTimeMillis();
-        SimpleDateFormat format = new SimpleDateFormat("M月d日 EEEE", Locale.CHINA);
-        format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
-        body.addView(text(format.format(new Date(now)) + " · 北京时间", 13, MUTED));
-        TextView heading = text("今天，按自己的节奏", 25, INK);
-        heading.setTypeface(NativeUi.DISPLAY);
-        heading.setPadding(0, dp(6), 0, dp(10));
-        body.addView(heading);
-        String displayName = user == null ? "" : user.optString("displayName");
-        if (!displayName.isEmpty()) {
-            TextView account = text(displayName, 13, MUTED);
-            account.setMaxLines(1);
-            account.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            account.setPadding(0, 0, 0, dp(10));
-            body.addView(account);
-        }
-        addHomeConnectionState(body);
-        if (saveOutcomeUnknown) addHomeSyncState(body);
-        addQuickActions(body);
-        if (data == null) {
-            TextView hint = text("连接并读取成功后，这里才会显示你的今日安排与记录。未读取不代表云端没有数据。", 12, MUTED);
-            hint.setPadding(0, dp(4), 0, dp(12));
-            body.addView(hint);
+        long now=System.currentTimeMillis();
+        if(data==null){
+            addIslandHeader(body,now,0,0,0);
+            addHomeConnectionState(body);
+            if(saveOutcomeUnknown)addHomeSyncState(body);
+            if(baseUrl.isEmpty()){
+                LinearLayout welcome=card();
+                TextView title=NativeUi.label(this,"第一次使用",17,INK,true);
+                welcome.addView(title);
+                for(String line:new String[]{"1   在已登录的网页里复制工作台地址。","2   在这里粘贴地址，核对域名。","3   完成登录，以后点图标就能打开。"}){
+                    TextView step=text(line,14,MUTED);step.setPadding(0,dp(7),0,0);welcome.addView(step);
+                }
+                Button browse=secondaryButton("先看看全部功能");
+                browse.setOnClickListener(v->selectTab("features"));
+                welcome.addView(browse);body.addView(welcome);
+            }else addQuickActions(body);
             addHomeConnectionHelp(body);
             return;
         }
-        if (data.optJSONObject("activeCheckin") != null) addCheckinCard(body);
-        JSONArray records = data.optJSONArray("records");
-        int todayCount = WorkbenchRecordPolicy.select(recordEntries(records),
-            WorkbenchRecordPolicy.TODAY, "", now).size();
-        TextView summary = text("今日记录 " + todayCount + " · 本机草稿 " + draftCountLabel(), 13, GREEN);
-        summary.setPadding(0, dp(4), 0, dp(4));
-        body.addView(summary);
-        body.addView(text("数量与安排仅统计本次读取到手机的内容，不代表全部云端数据。", 11, MUTED));
+        JSONArray records=data.optJSONArray("records");
+        int todayCount=WorkbenchRecordPolicy.select(recordEntries(records),WorkbenchRecordPolicy.TODAY,"",now).size();
+        JSONArray schedules=data.optJSONArray("schedules");
+        List<WorkbenchSchedulePolicy.Entry> rows=new ArrayList<>();
+        if(schedules!=null)for(int i=0;i<schedules.length();i++){
+            JSONObject item=schedules.optJSONObject(i);
+            if(item==null||WorkbenchHomePolicy.cancelled(item.optString("status")))continue;
+            rows.add(new WorkbenchSchedulePolicy.Entry(i,item.optString("title"),item.optString("place"),
+                item.optString("note"),item.optString("startAt"),item.optString("endAt")));
+        }
+        List<WorkbenchSchedulePolicy.Entry> today=WorkbenchSchedulePolicy.select(rows,WorkbenchSchedulePolicy.TODAY,"",now);
+        List<WorkbenchSchedulePolicy.Entry> ordered=new ArrayList<>();
+        int completed=0;
+        for(WorkbenchSchedulePolicy.Entry entry:today){
+            JSONObject item=schedules.optJSONObject(entry.sourceIndex);
+            if(WorkbenchHomePolicy.done(item.optString("status")))completed++;
+            else if((entry.end!=null?entry.end:entry.start)>now)ordered.add(entry);
+        }
+        int upcoming=ordered.size();
+        for(WorkbenchSchedulePolicy.Entry entry:today)if(!ordered.contains(entry))ordered.add(entry);
+        addIslandHeader(body,now,todayCount,completed,today.size());
+        addHomeConnectionState(body);
+        if(saveOutcomeUnknown)addHomeSyncState(body);
+        if(data.optJSONObject("activeCheckin")!=null)addCheckinCard(body);
+        if(upcoming>0){
+            WorkbenchSchedulePolicy.Entry next=ordered.get(0);
+            JSONObject item=schedules.optJSONObject(next.sourceIndex);
+            LinearLayout soon=quickRow();
+            soon.setGravity(Gravity.CENTER_VERTICAL);
+            soon.setBackground(NativeUi.touch(this,0xFFE5F0E7,16,Color.TRANSPARENT));
+            soon.setMinimumHeight(dp(54));soon.setPadding(dp(14),dp(9),dp(12),dp(9));
+            TextView label=NativeUi.label(this,next.start<=now?"进行中":visualDateLabel(item.optString("startAt"),"HH:mm","接下来"),14,GREEN,true);
+            soon.addView(label);
+            TextView title=NativeUi.label(this,next.title,15,INK,true);
+            title.setPadding(dp(12),0,dp(6),0);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            soon.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            soon.addView(new NativeUi.IconView(this,"arrow",GREEN),new LinearLayout.LayoutParams(dp(18),dp(18)));
+            soon.setFocusable(true);soon.setOnClickListener(v->showScheduleDetails(item));
+            soon.setContentDescription("查看日程 "+label.getText()+" "+next.title);
+            body.addView(soon);
+        }
+        addQuickActions(body);
         addHomeSectionHeader(body, "今天的安排", "查看今日日程", () -> {
             scheduleScope = WorkbenchSchedulePolicy.TODAY;
             scheduleQuery = "";
             selectTab("schedule");
         });
-        JSONArray schedules = data.optJSONArray("schedules");
-        List<WorkbenchSchedulePolicy.Entry> rows = new ArrayList<>();
-        if (schedules != null) for (int i = 0; i < schedules.length(); i++) {
-            JSONObject item = schedules.optJSONObject(i);
-            if (item != null) rows.add(new WorkbenchSchedulePolicy.Entry(i, item.optString("title"),
-                item.optString("place"), item.optString("note"), item.optString("startAt"), item.optString("endAt")));
-        }
-        List<WorkbenchSchedulePolicy.Entry> today = WorkbenchSchedulePolicy.select(rows,
-            WorkbenchSchedulePolicy.TODAY, "", now);
-        if (today.isEmpty()) emptyCard(body, "今天的时间，还可以安排",
-            "本次读取的日程中，没有今天的安排。", "安排日程", () -> openHomeAction("schedule-create"));
+        if(today.isEmpty())emptyCard(body,"今天还没有安排","本次同步中没有今天的日程。","安排日程",()->openHomeAction("schedule-create"));
         else {
-            int completed = 0, total = 0;
-            for (WorkbenchSchedulePolicy.Entry entry : today) {
-                JSONObject item = schedules.optJSONObject(entry.sourceIndex);
-                if (item != null && !"已取消".equals(item.optString("status"))) {
-                    total++; if ("已完成".equals(item.optString("status"))) completed++;
-                }
-            }
-            LinearLayout progress = quickRow(); progress.setGravity(Gravity.CENTER_VERTICAL);
-            progress.setPadding(0, dp(8), 0, dp(14));
-            progress.addView(new NativeUi.ProgressRing(this, completed, total), new LinearLayout.LayoutParams(dp(64), dp(64)));
-            TextView caption = text("已读今日安排 " + completed + " / " + total + " 已完成\n仅统计本次读取，不代表全部云端数据", 12, MUTED);
-            caption.setPadding(dp(14), 0, 0, 0); progress.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
-            body.addView(progress);
-            if (homeActionsStacked()) {
-                for (int i = 0; i < Math.min(3, today.size()); i++) addSchedule(body, schedules.optJSONObject(today.get(i).sourceIndex));
-            } else {
-                NativeSnapStrip strip = new NativeSnapStrip(this); LinearLayout cards = quickRow();
-                for (int i = 0; i < Math.min(3, today.size()); i++) {
-                    LinearLayout holder = NativeUi.column(this);
-                    addSchedule(holder, schedules.optJSONObject(today.get(i).sourceIndex));
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        dp(Math.max(220, getResources().getConfiguration().screenWidthDp - 68)), -2);
-                    params.setMargins(0, 0, dp(10), 0); cards.addView(holder, params);
-                }
-                strip.addView(cards); body.addView(strip);
-                if (today.size() > 1) body.addView(text("左右滑动浏览，点击卡片查看详情", 12, MUTED));
-            }
+            for(int i=0;i<Math.min(3,ordered.size());i++)
+                addSchedule(body,schedules.optJSONObject(ordered.get(i).sourceIndex));
+            if(today.size()>3)body.addView(text("另有 "+(today.size()-3)+" 条安排，可在日程页查看。",13,MUTED));
         }
-        if (today.size() > 3) body.addView(text("本次读取还有 " + (today.size() - 3)
-            + " 条今日安排，可在日程页查看。", 12, MUTED));
+        Button week=secondaryButton("日程浏览 · 历史与分页");
+        week.setOnClickListener(v -> showWeek());
+        week.setEnabled(!saving&&!syncing&&!bindingChanging);
+        body.addView(week);
         addHomeSectionHeader(body, "最近记录", "查看记录", () -> {
             resetRecordFilters();
             selectTab("records");
@@ -591,6 +628,12 @@ public class MainActivity extends AppCompatActivity {
             Button recoverManagement = secondaryButton("核对管理原提交");
             recoverManagement.setOnClickListener(v -> showManagement("goal")); management.addView(recoverManagement); body.addView(management);
         }
+        if (activeDraftScope.matches("[0-9a-f]{64}") && new NativeContentStore(this, activeDraftScope).hasPending()) {
+            LinearLayout content = card();
+            content.addView(text("相册或表格有原提交待核对，不会自动重发。请保留应用数据。", 13, ROSE));
+            Button checkContent = secondaryButton("核对内容原提交");
+            checkContent.setOnClickListener(v -> showContent("tables")); content.addView(checkContent); body.addView(content);
+        }
         Button back = secondaryButton("返回首页");
         back.setOnClickListener(v -> selectTab("home"));
         body.addView(back);
@@ -630,8 +673,8 @@ public class MainActivity extends AppCompatActivity {
         clock.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
         String stamp = lastHomeReadAt > 0 ? "上次读取 " + clock.format(new Date(lastHomeReadAt)) : "尚未成功读取";
         if (state == WorkbenchHomePolicy.SnapshotState.FRESH && !saveOutcomeUnknown) {
-            TextView status = text(stamp + " · 点右上角可刷新", 11, MUTED);
-            status.setPadding(0, 0, 0, dp(10));
+            TextView status = text("本次同步 " + clock.format(new Date(lastHomeReadAt)) + "   ·   本机草稿 " + draftCountLabel() + "   ·   统计仅含已读取内容", 12, MUTED);
+            status.setPadding(dp(3), dp(2), 0, dp(10));
             body.addView(status);
             return;
         }
@@ -641,7 +684,7 @@ public class MainActivity extends AppCompatActivity {
         String title, hint;
         if (state == WorkbenchHomePolicy.SnapshotState.UNAVAILABLE) {
             title = baseUrl.isEmpty() ? "先连接你的工作台" : syncing ? "正在读取工作台" : "连接后，日常就在这里";
-            hint = baseUrl.isEmpty() ? "绑定自己的 HTTPS 工作台根地址，不填写邮箱、密码或 API 密钥。"
+            hint = baseUrl.isEmpty() ? "只需粘贴你自己的 HTTPS 地址。绑定时不用填写邮箱、密码或密钥。"
                 : syncing ? "读取完成前不显示云端统计。" : homeConnectionMessage.isEmpty()
                     ? "还没有读取云端数据。先在 App 内登录，再使用记录、热量与日程。"
                     : homeConnectionMessage;
@@ -656,7 +699,7 @@ public class MainActivity extends AppCompatActivity {
             hint = stamp + "；" + (homeConnectionMessage.isEmpty() ? "请刷新或重新授权。" : homeConnectionMessage);
         }
         box.addView(text(title, 16, GREEN));
-        TextView detail = text(hint, 12, MUTED);
+        TextView detail = text(hint, 14, MUTED);
         detail.setPadding(0, dp(5), 0, 0);
         box.addView(detail);
         if (state != WorkbenchHomePolicy.SnapshotState.REFRESHING) {
@@ -698,9 +741,11 @@ public class MainActivity extends AppCompatActivity {
             draft.setOnClickListener(v -> showRecordDialog());
             body.addView(draft);
         }
-        Button binding = secondaryButton("设置 / 更换工作台地址");
-        binding.setOnClickListener(v -> showBinding());
-        body.addView(binding);
+        if(!baseUrl.isEmpty()){
+            Button binding = secondaryButton("设置 / 更换工作台地址");
+            binding.setOnClickListener(v -> showBinding());
+            body.addView(binding);
+        }
         Button help = secondaryButton("安装与登录帮助");
         help.setOnClickListener(v -> showInstallHelp());
         body.addView(help);
@@ -793,56 +838,125 @@ public class MainActivity extends AppCompatActivity {
         body.addView(box);
     }
 
-    private void addQuickActions(LinearLayout body) {
-        addHomeSectionHeader(body, "常用功能", "全部功能", () -> selectTab("features"));
-        addHomeActionRow(body,
-            quickAction("热量与饮食", "记一餐、看热量", "nutrition", GREEN, () -> openHomeAction("nutrition")),
-            quickAction("写记录", "记下此刻发生的事", "records", BLUE, () -> openHomeAction("record-create")));
-        addHomeActionRow(body,
-            quickAction("安排日程", "选择日期与时间", "schedule", GREEN, () -> openHomeAction("schedule-create")),
-            quickAction("任务中心", "查看任务与今日重点", "schedule", GREEN, () -> openHomeAction("tasks")));
-        LinearLayout more = quickRow();
-        boolean stacked = homeActionsStacked();
-        more.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        String[] titles = {"专注打卡", "兼职结算", "AI 助手", "本机草稿"};
-        String[] keys = {"checkin", "work-hours", "ai", "drafts"};
-        for (int i = 0; i < titles.length; i++) {
-            final String key = keys[i];
-            Button button = secondaryButton(titles[i]);
-            button.setTextSize(13);
-            button.setPadding(dp(8), dp(10), dp(8), dp(10));
-            button.setOnClickListener(v -> openHomeAction(key));
-            LinearLayout.LayoutParams params = stacked ? new LinearLayout.LayoutParams(-1, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1);
-            params.setMargins(0, 0, !stacked && i < titles.length - 1 ? dp(6) : 0, dp(8));
-            more.addView(button, params);
+    private String shortcutScope(){return "shortcuts.v1."+activeDraftScope;}
+
+    private void addQuickActions(LinearLayout body){
+        SharedPreferences preferences=getSharedPreferences("native_workbench",MODE_PRIVATE);
+        List<NativeFeatureCatalog.Entry> pinned=NativeFeatureCatalog.shortcuts(preferences.getString(shortcutScope(),""));
+        LinearLayout top=quickRow();top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(0,dp(4),0,dp(4));
+        TextView h=NativeUi.label(this,"常用功能",18,INK,true);
+        ViewCompat.setAccessibilityHeading(h,true);top.addView(h,new LinearLayout.LayoutParams(0,-2,1));
+        if(data!=null&&!activeDraftScope.isEmpty()){
+            TextView edit=headerLink("编辑");edit.setContentDescription("编辑首页常用功能");
+            edit.setOnClickListener(v->editShortcuts(pinned));top.addView(edit);
         }
-        body.addView(more);
-        Button week = secondaryButton("日程浏览 · 历史与分页");
-        week.setOnClickListener(v -> showWeek());
-        week.setEnabled(!saving && !syncing && !bindingChanging);
-        body.addView(week);
+        TextView all=headerLink("全部功能");all.setOnClickListener(v->selectTab("features"));top.addView(all);
+        body.addView(top);
+        launchGrid(body,pinned,true,false);
     }
 
-    private void addHomeActionRow(LinearLayout body, View first, View second) {
-        boolean stacked = homeActionsStacked();
-        LinearLayout row = quickRow();
-        row.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 2; i++) {
-            LinearLayout.LayoutParams params;
-            if (stacked) {
-                params = new LinearLayout.LayoutParams(-1, -2);
-                params.setMargins(0, 0, 0, dp(10));
-            } else params = quickParams(i == 0);
-            row.addView(i == 0 ? first : second, params);
+    private TextView headerLink(String title){
+        TextView link=NativeUi.label(this,title,14,GREEN,true);link.setMinWidth(dp(48));
+        link.setMinHeight(dp(48));link.setPadding(dp(8),0,dp(8),0);link.setGravity(Gravity.CENTER);
+        link.setFocusable(true);link.setBackground(NativeUi.touch(this,Color.TRANSPARENT,12,Color.TRANSPARENT));
+        return link;
+    }
+
+    private void editShortcuts(List<NativeFeatureCatalog.Entry> pinned){
+        final String scope=shortcutScope();
+        List<NativeFeatureCatalog.Entry> options=NativeFeatureCatalog.search("",NativeFeatureCatalog.Scope.NATIVE);
+        List<String> order=new ArrayList<>();for(NativeFeatureCatalog.Entry e:pinned)order.add(e.key);
+        String[] labels=new String[options.size()];boolean[] checked=new boolean[options.size()];
+        for(int i=0;i<options.size();i++){
+            NativeFeatureCatalog.Entry e=options.get(i);
+            labels[i]=NativeFeatureCatalog.shortTitle(e,true);
+            checked[i]=order.contains(e.key);
         }
-        body.addView(row);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("常用功能 · 最多选 6 项")
+            .setMultiChoiceItems(labels,checked,(d,index,on)->{
+                String key=options.get(index).key;
+                if(on&&order.size()>=NativeFeatureCatalog.SHORTCUT_LIMIT){
+                    ((AlertDialog)d).getListView().setItemChecked(index,false);
+                    Toast.makeText(this,"请先取消一项，再选择新功能。",Toast.LENGTH_SHORT).show();
+                }else if(on&&!order.contains(key))order.add(key);else if(!on)order.remove(key);
+            }).setPositiveButton("保存",null)
+            .setNegativeButton("取消",null).setNeutralButton("恢复默认",(d,w)->{
+                if(scope.equals(shortcutScope())){
+                    getSharedPreferences("native_workbench",MODE_PRIVATE).edit().remove(scope).apply();render();
+                }
+            }).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            if(order.isEmpty()){Toast.makeText(this,"至少保留一项常用功能。",Toast.LENGTH_SHORT).show();return;}
+            if(scope.equals(shortcutScope())){
+                getSharedPreferences("native_workbench",MODE_PRIVATE).edit().putString(scope,android.text.TextUtils.join(",",order)).apply();
+                render();
+            }
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private int accent(String key){
+        switch(key){
+            case "nutrition":case "work-hours":case "settlement":case "checkin":return 0xFF985423;
+            case "records":case "history":case "tables":case "drafts":case "intelligence":return 0xFF426681;
+            case "goals":case "ai":case "photos":case "organize":return 0xFF695189;
+            default:return GREEN;
+        }
+    }
+
+    private void launchGrid(LinearLayout target,List<NativeFeatureCatalog.Entry> items,boolean home,boolean details){
+        if(items.isEmpty())return;
+        android.content.res.Configuration config=getResources().getConfiguration();
+        int columns=details?1:NativeFeatureCatalog.columns(config.screenWidthDp,config.fontScale,items.size());
+        LinearLayout sheet=NativeUi.column(this);
+        sheet.setPadding(dp(5),dp(5),dp(5),dp(5));
+        sheet.setBackground(NativeUi.shape(this,Color.WHITE,20,NativeUi.BORDER));
+        for(int start=0;start<items.size();start+=columns){
+            LinearLayout row=quickRow();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            for(int col=0;col<columns;col++){
+                if(start+col>=items.size()){row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));continue;}
+                NativeFeatureCatalog.Entry entry=items.get(start+col);
+                boolean compact=columns>=3 || (columns==2 && (config.screenWidthDp < 388 || config.fontScale>1.08f));
+                LinearLayout cell=quickRow();
+                cell.setOrientation(compact?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+                cell.setGravity(compact?Gravity.CENTER:Gravity.CENTER_VERTICAL);
+                cell.setPadding(dp(compact?1:8),dp(9),dp(compact?1:7),dp(9));
+                cell.setMinimumHeight(dp(compact?75:60));
+                cell.setBackground(NativeUi.touch(this,Color.WHITE,14,Color.TRANSPARENT));
+                int color=accent(entry.key);
+                FrameLayout well=new FrameLayout(this);well.setBackground(NativeUi.shape(this,NativeUi.alpha(color,24),12));
+                well.addView(new NativeUi.IconView(this,entry.icon,color),new FrameLayout.LayoutParams(dp(21),dp(21),Gravity.CENTER));
+                cell.addView(well,new LinearLayout.LayoutParams(dp(35),dp(35)));
+                LinearLayout words=NativeUi.column(this);
+                words.setPadding(dp(compact?0:9),dp(compact?5:0),0,0);
+                String title=details?entry.title:NativeFeatureCatalog.shortTitle(entry,home);
+                TextView t=NativeUi.label(this,title+(entry.nativeInApp?"":" ↗"),details?16:14,INK,true);
+                if(compact)t.setGravity(Gravity.CENTER);words.addView(t);
+                if(details)words.addView(text(entry.description,13,MUTED));
+                cell.addView(words,compact?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+                if(details)cell.addView(new NativeUi.IconView(this,"arrow",GREEN),new LinearLayout.LayoutParams(dp(18),dp(18)));
+                cell.setContentDescription((entry.nativeInApp?"打开":"网页版 ")+title+"，"+entry.description);
+                cell.setFocusable(true);
+                cell.setOnClickListener(v->{
+                    if(baseUrl.isEmpty()&&entry.nativeInApp&&!"drafts".equals(entry.key)){showBinding();return;}
+                    if(home&&"records".equals(entry.key))openHomeAction("record-create");
+                    else if(home&&"schedule".equals(entry.key))openHomeAction("schedule-create");
+                    else openFeature(entry);
+                });
+                cell.setOnLongClickListener(v->{Toast.makeText(this,entry.description,Toast.LENGTH_LONG).show();return true;});
+                row.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
+            }
+            sheet.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+        target.addView(sheet,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private void openHomeAction(String key) {
         if ("drafts".equals(key)) { showDrafts(); return; }
         if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null
-            || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || nutritionSheet != null) {
+            || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null || nutritionSheet != null) {
             Toast.makeText(this, "请先结束当前连接、保存或弹出页面。", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -863,15 +977,18 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void renderFeatures(LinearLayout body) {
-        TextView eyebrow = text("EXPLORE / 功能地图", 11, GREEN);
-        body.addView(eyebrow);
-        TextView title = text("想做的事，在这里找到", 26, INK);
+        TextView title = text("全部功能", 26, INK);
         title.setTypeface(NativeUi.DISPLAY);
         title.setPadding(0, dp(7), 0, dp(9));
         body.addView(title);
-        TextView hint = text("App 内入口可以直接使用；尚未迁移的功能会标为网页版，不会自动跳转。", 13, MUTED);
+        TextView hint = text("长按查看用途，↗ 在网页打开。", 13, MUTED);
         hint.setPadding(0, 0, 0, dp(12));
         body.addView(hint);
+        if (android.os.Build.VERSION.SDK_INT < 23) {
+            TextView compatibility = text("Android 5.1 不支持加密保存新草稿和待提交内容。请使用 Android 6 或更新系统，或通过网页版保存。",13,GREEN);
+            compatibility.setPadding(0, 0, 0, dp(12));
+            body.addView(compatibility);
+        }
         if (data == null || !bridgeReady) {
             TextView connection = text("当前未读取云端数据。浏览入口无需登录，使用云端功能前需先连接工作台。", 12, GREEN);
             connection.setPadding(0, 0, 0, dp(12));
@@ -879,22 +996,28 @@ public class MainActivity extends AppCompatActivity {
         }
         EditText search = input("搜索热量、兼职、日程、财务…", false);
         search.setContentDescription("搜索工作台功能");
+        search.setSingleLine(true);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         search.setText(featureQuery);
         body.addView(search);
         LinearLayout scopes = quickRow();
         final NativeFeatureCatalog.Scope[] values = {
             NativeFeatureCatalog.Scope.ALL, NativeFeatureCatalog.Scope.NATIVE, NativeFeatureCatalog.Scope.WEB
         };
-        String[] labels = { "全部", "App 内", "网页版" };
+        boolean extraLarge = getResources().getConfiguration().fontScale > 1.5f;
+        String[] labels = extraLarge ? new String[]{"全部", "应用", "网页"} : new String[]{"全部", "App 内", "网页版"};
         final List<Button> buttons = new ArrayList<>();
         TextView count = text("", 12, MUTED);
-        count.setPadding(dp(2), dp(14), dp(2), 0);
+        count.setPadding(dp(2), dp(9), dp(2), 0);
+        count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout results = NativeUi.column(this);
         for (int i = 0; i < values.length; i++) {
             final NativeFeatureCatalog.Scope scope = values[i];
             Button filter = secondaryButton(labels[i]);
             filter.setMinWidth(0);
             filter.setMinimumWidth(0);
+            filter.setPadding(dp(3),dp(10),dp(3),dp(10));
+            filter.setMinHeight(dp(48));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
             params.setMargins(i == 0 ? 0 : dp(4), 0, i == values.length - 1 ? 0 : dp(4), 0);
             scopes.addView(filter, params);
@@ -937,8 +1060,7 @@ public class MainActivity extends AppCompatActivity {
         List<NativeFeatureCatalog.Entry> matches = NativeFeatureCatalog.search(featureQuery, featureScope);
         int nativeCount = 0;
         for (NativeFeatureCatalog.Entry feature : matches) if (feature.nativeInApp) nativeCount++;
-        count.setText("找到 " + matches.size() + " 项 · App 内 " + nativeCount
-            + " 项 · 网页版 " + (matches.size() - nativeCount) + " 项");
+        count.setText(count.getContext().getString(R.string.feature_hits, matches.size(), nativeCount, matches.size() - nativeCount));
         if (matches.isEmpty()) {
             emptyCard(results, "没有找到这个入口", "试试“饮食”“打卡”或“日程”，也可以清空搜索查看全部功能。",
                 "清空搜索", () -> {
@@ -948,35 +1070,21 @@ public class MainActivity extends AppCompatActivity {
                 });
             return;
         }
-        Boolean previousNative = null;
-        for (NativeFeatureCatalog.Entry feature : matches) {
-            if (previousNative == null || previousNative.booleanValue() != feature.nativeInApp) {
-                sectionTitle(results, feature.nativeInApp ? "App 内入口" : "仍在网页版的功能");
-                previousNative = feature.nativeInApp;
-            }
-            LinearLayout box = card();
-            LinearLayout heading = quickRow();
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = text(feature.title, 18, INK);
-            title.setTypeface(NativeUi.MEDIUM);
-            heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            heading.addView(NativeUi.badge(this, feature.nativeInApp ? "App 内" : "网页版",
-                feature.nativeInApp ? PALE_GREEN : 0xFFF5EBD9, GREEN));
-            box.addView(heading);
-            TextView detail = text(feature.description, 13, MUTED);
-            detail.setPadding(0, dp(9), 0, dp(9));
-            box.addView(detail);
-            Button open = feature.nativeInApp ? primaryButton("打开" + feature.title) : secondaryButton("查看使用说明");
-            open.setOnClickListener(v -> openFeature(feature));
-            box.addView(open);
-            results.addView(box);
+        boolean details=!featureQuery.trim().isEmpty()||featureScope==NativeFeatureCatalog.Scope.WEB;
+        if(details){launchGrid(results,matches,false,true);return;}
+        for(int i=0;i<NativeFeatureCatalog.SECTIONS.length;i++){
+            List<NativeFeatureCatalog.Entry> group=NativeFeatureCatalog.group(i,matches);
+            if(group.isEmpty())continue;
+            TextView h=NativeUi.label(this,NativeFeatureCatalog.SECTIONS[i],16,INK,true);
+            ViewCompat.setAccessibilityHeading(h,true);h.setPadding(dp(2),dp(14),0,dp(7));
+            results.addView(h);launchGrid(results,group,false,false);
         }
     }
 
     private void openFeature(NativeFeatureCatalog.Entry feature) {
         if (!feature.nativeInApp) { showWebFeatureInfo(feature); return; }
         if ("drafts".equals(feature.key)) { showDrafts(); return; }
-        if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || nutritionSheet != null) {
+        if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null || nutritionSheet != null) {
             Toast.makeText(this, "请先结束当前连接、保存或弹出页面。", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -989,12 +1097,14 @@ public class MainActivity extends AppCompatActivity {
         else if ("capture".equals(feature.key)) showInboxDialog();
         else if ("ai".equals(feature.key)) showAi();
         else if ("tasks".equals(feature.key)) showTasks();
+        else if ("photos".equals(feature.key) || "tables".equals(feature.key)) showContent(feature.key);
+        else if (java.util.Arrays.asList("intelligence","organize","ledgerTools","history","vault","backup").contains(feature.key)) showDesk(feature.key);
         else if ("goals".equals(feature.key)) showManagement("goal");
         else if ("finance".equals(feature.key) || "review".equals(feature.key)) showLifeData(feature.key);
     }
 
     private void openFeatureCheckin(String initialTitle) {
-        if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || nutritionSheet != null) {
+        if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null || nutritionSheet != null) {
             Toast.makeText(this, "请先结束当前连接、保存或弹出页面。", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1009,7 +1119,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showWebFeatureInfo(NativeFeatureCatalog.Entry feature) {
         new AlertDialog.Builder(this).setTitle(feature.title + " · 网页版")
-            .setMessage(feature.description + "\n\n这不是已经完成的原生功能。若选择打开完整版网页，请在网页中进入“"
+            .setMessage(feature.description + "\n\n此功能可在网页中使用，请进入“"
                 + feature.title + "”对应模块。网页可能需要单独登录；不会开放你的私人站点。")
             .setNegativeButton("留在 App", null)
             .setPositiveButton(baseUrl.isEmpty() ? "先绑定工作台" : "打开完整版网页", (dialog, which) -> {
@@ -1026,39 +1136,6 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         return row;
-    }
-
-    private LinearLayout.LayoutParams quickParams(boolean left) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-        params.setMargins(left ? 0 : dp(6), 0, left ? dp(6) : 0, dp(12));
-        return params;
-    }
-
-    private View quickAction(String title, String hint, String icon, int accent, Runnable action) {
-        LinearLayout item = NativeUi.column(this);
-        item.setMinimumHeight(dp(98));
-        item.setPadding(dp(15), dp(14), dp(14), dp(14));
-        item.setBackground(NativeUi.touch(this, Color.WHITE, 20, NativeUi.BORDER));
-        item.setOnClickListener(v -> action.run());
-        item.setFocusable(true);
-        item.setContentDescription(title + "，" + hint);
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout badge = new FrameLayout(this);
-        badge.setBackground(NativeUi.shape(this, NativeUi.alpha(accent, 22), 11));
-        badge.addView(new NativeUi.IconView(this, icon, accent),
-            new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-        top.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        View space = new View(this);
-        top.addView(space, new LinearLayout.LayoutParams(0, 1, 1));
-        top.addView(new NativeUi.IconView(this, "arrow", MUTED), new LinearLayout.LayoutParams(dp(16), dp(16)));
-        item.addView(top);
-        TextView label = text(title, 16, INK);
-        label.setTypeface(NativeUi.MEDIUM);
-        label.setPadding(0, dp(9), 0, dp(3));
-        item.addView(label);
-        item.addView(text(hint, 12, MUTED));
-        return item;
     }
 
     private void renderRecords(LinearLayout body) {
@@ -1130,8 +1207,7 @@ public class MainActivity extends AppCompatActivity {
         List<WorkbenchRecordPolicy.Entry> selected = WorkbenchRecordPolicy.select(loaded, recordScope, recordQuery, now);
         String scopeLabel = WorkbenchRecordPolicy.TODAY.equals(recordScope) ? "今天"
             : WorkbenchRecordPolicy.WEEK.equals(recordScope) ? "过去 7 天" : "全部";
-        count.setText("显示 " + selected.size() + " / " + loaded.size()
-            + " 条本次已同步记录 · " + scopeLabel + " · 北京时间");
+        count.setText(count.getContext().getString(R.string.filter_records, selected.size(), loaded.size(), scopeLabel));
         results.removeAllViews();
         if (loaded.isEmpty()) {
             emptyCard(results, "从今天的第一条开始", "一个想法、一段经历，或者今天做成的事。",
@@ -1254,7 +1330,7 @@ public class MainActivity extends AppCompatActivity {
         String scopeLabel = WorkbenchSchedulePolicy.TODAY.equals(scheduleScope) ? "今天"
             : WorkbenchSchedulePolicy.TOMORROW.equals(scheduleScope) ? "明天"
             : WorkbenchSchedulePolicy.WEEK.equals(scheduleScope) ? "今天起 7 天" : "全部";
-        count.setText("显示 " + selected.size() + " / " + loaded.size() + " 条已同步日程 · " + scopeLabel + " · 北京时间");
+        count.setText(count.getContext().getString(R.string.filter_schedule, selected.size(), loaded.size(), scopeLabel));
         results.removeAllViews();
         if (loaded.isEmpty()) {
             emptyCard(results, "时间空着，也是一种可能", "安排一次学习、会议或出行，保存成功后同步到工作台。",
@@ -1545,7 +1621,7 @@ public class MainActivity extends AppCompatActivity {
             {"3. 日程与饮食", "保存真实安排，检查北京时间、日期筛选与重新打开后的内容。饮食可从首页热量入口添加，AI 估算需先核对份量。"},
             {"4. 兼职与结算", "核对工时、应收与实收分别显示。只有实际到账才能登记收款，不要为了测试虚构付款。"},
             {"5. AI 预览确认", "先说明想做的事，核对 AI 预览，再自行确认添加。取消预览不应写入；涉及财务必须人工核实。"},
-            {"6. 草稿与同步", "需要时手动保存本机草稿，联网后明确提交。草稿不是云端记录，不承诺所有功能离线可用。"},
+            {"6. 草稿与同步", "Android 6 及以上可手动保存加密草稿，联网后再提交。卸载或清空数据会丢失本机草稿。"},
             {"7. 反馈截图", "提供手机型号、系统版本、App 版本、所在入口与实际问题。截图先遮住邮箱、私人地址、记录内容、授权链接和密钥。"}
         };
         for (String[] step : steps) {
@@ -1988,54 +2064,81 @@ public class MainActivity extends AppCompatActivity {
             }).show();
     }
 
+    private void showEntryError(EditText field, String message) {
+        field.requestFocus();
+        field.setError(message);
+        field.post(() -> {
+            if (!field.isAttachedToWindow()) return;
+            field.requestRectangleOnScreen(new android.graphics.Rect(0,-dp(8),field.getWidth(),field.getHeight()+dp(64)),true);
+        });
+    }
+
+    private boolean tooLong(EditText field,int limit) {
+        if (field.getText().toString().trim().length() <= limit) return false;
+        showEntryError(field,"最多可填写 " + limit + " 个字符，请缩短后保存");
+        return true;
+    }
+
+    // All actions scroll with the fields, including at high font scales and in landscape.
+    private void showEntryForm(String name, LinearLayout form, String success, PayloadFactory values) {
+        Button submitNow = NativeUi.button(this, "联网保存", true);
+        Button saveLocal = NativeUi.button(this, "存为本机草稿", false);
+        Button cancel = NativeUi.button(this, "取消", false);
+        form.addView(submitNow);
+        form.addView(saveLocal);
+        form.addView(cancel);
+        if (android.os.Build.VERSION.SDK_INT < 23) {
+            saveLocal.setEnabled(false);
+            form.addView(text("保存加密草稿需要 Android 6 或更新系统。",13,MUTED));
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(name).setView(scrollForm(form)).create();
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        saveLocal.setOnClickListener(v -> {
+            if (saving) { Toast.makeText(this,"正在提交，请先核对保存结果。",Toast.LENGTH_SHORT).show(); return; }
+            JSONObject payload=values.create();
+            if(payload!=null)saveDraft(payload,dialog);
+        });
+        submitNow.setOnClickListener(v -> {
+            JSONObject payload=values.create();
+            if(payload!=null)submit(payload,success,dialog::dismiss);
+        });
+        dialog.show();
+    }
+
     private void showRecordDialog() {
         LinearLayout form=dialogForm();EditText title=input("标题（可选）",false),body=input("现在发生了什么？",true);form.addView(title);form.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("新建记录").setView(scrollForm(form)).setNegativeButton("取消",null)
-            .setNeutralButton("存为本机草稿",null).setPositiveButton("联网保存",null).create();
-        dialog.setOnShowListener(d->{
-            PayloadFactory values=()->{
-                if(title.getText().toString().trim().isEmpty()&&body.getText().toString().trim().isEmpty()){body.setError("请填写内容");return null;}
+        showEntryForm("新建记录",form,"记录已保存",()->{
+                if(title.getText().toString().trim().isEmpty()&&body.getText().toString().trim().isEmpty()){showEntryError(body,"请填写内容");return null;}
+                if(tooLong(title,200)||tooLong(body,5000))return null;
                 JSONObject p=basePayload("event.create");put(p,"title",title.getText().toString());put(p,"content",body.getText().toString());put(p,"happenedAt",iso(new Date()));return p;
-            };
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{JSONObject p=values.create();if(p!=null)saveDraft(p,dialog);});
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{JSONObject p=values.create();if(p!=null)submit(p,"记录已保存",dialog::dismiss);});
-        });dialog.show();
+            });
     }
 
     private void showInboxDialog() {
         LinearLayout form=dialogForm();EditText body=input("先记下来，稍后再整理",true);form.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("放入收件箱").setView(scrollForm(form)).setNegativeButton("取消",null)
-            .setNeutralButton("存为本机草稿",null).setPositiveButton("联网保存",null).create();
-        dialog.setOnShowListener(d->{
-            PayloadFactory values=()->{if(body.getText().toString().trim().isEmpty()){body.setError("请填写内容");return null;}JSONObject p=basePayload("inbox.create");put(p,"content",body.getText().toString());return p;};
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{JSONObject p=values.create();if(p!=null)saveDraft(p,dialog);});
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{JSONObject p=values.create();if(p!=null)submit(p,"已放入收件箱",dialog::dismiss);});
-        });dialog.show();
+        showEntryForm("放入收件箱",form,"已放入收件箱",()->{if(body.getText().toString().trim().isEmpty()){showEntryError(body,"请填写内容");return null;}if(tooLong(body,5000))return null;JSONObject p=basePayload("inbox.create");put(p,"content",body.getText().toString());return p;});
     }
 
     private void showScheduleDialog() {
         LinearLayout form=dialogForm();EditText title=input("日程名称",false),place=input("地点（可选）",false),note=input("备注（可选）",true);
         Calendar start=Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"),Locale.CHINA);start.add(Calendar.HOUR_OF_DAY,1);start.set(Calendar.SECOND,0);start.set(Calendar.MILLISECOND,0);
         Calendar end=(Calendar)start.clone();end.add(Calendar.HOUR_OF_DAY,1);
-        Button time=secondaryButton(scheduleLabel(start)),endTime=secondaryButton("结束："+scheduleLabel(end));
-        time.setOnClickListener(v->pickDateTime(start,time,()->{if(!end.after(start))end.setTimeInMillis(start.getTimeInMillis()+3600000);endTime.setText("结束："+scheduleLabel(end));}));
-        endTime.setOnClickListener(v->pickDateTime(end,endTime,()->endTime.setText("结束："+scheduleLabel(end))));
+        TextView zone=text("开始和结束均为北京时间",13,MUTED);
+        zone.setPadding(dp(5),dp(7),0,dp(5));
+        Button time=secondaryButton(getString(R.string.schedule_start,scheduleLabel(start))),endTime=secondaryButton(getString(R.string.schedule_end,scheduleLabel(end)));
+        time.setOnClickListener(v->pickDateTime(start,()->{time.setText(getString(R.string.schedule_start,scheduleLabel(start)));if(!end.after(start))end.setTimeInMillis(start.getTimeInMillis()+3600000);endTime.setText(endTime.getContext().getString(R.string.schedule_end, scheduleLabel(end)));}));
+        endTime.setOnClickListener(v->pickDateTime(end,()->endTime.setText(endTime.getContext().getString(R.string.schedule_end, scheduleLabel(end)))));
         Button duration=secondaryButton("快捷选择时长");
         duration.setOnClickListener(v->NativeUi.durationPicker(this,60,minutes->{
-            end.setTimeInMillis(start.getTimeInMillis()+minutes*60000L);endTime.setText("结束："+scheduleLabel(end));
+            end.setTimeInMillis(start.getTimeInMillis()+minutes*60000L);endTime.setText(endTime.getContext().getString(R.string.schedule_end, scheduleLabel(end)));
         }));
-        form.addView(title);form.addView(time);form.addView(endTime);form.addView(duration);form.addView(place);form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("新建日程").setView(scrollForm(form)).setNegativeButton("取消",null)
-            .setNeutralButton("存为本机草稿",null).setPositiveButton("联网保存",null).create();
-        dialog.setOnShowListener(d->{
-            PayloadFactory values=()->{
-                if(title.getText().toString().trim().isEmpty()){title.setError("请填写日程名称");return null;}
+        form.addView(title);form.addView(zone);form.addView(time);form.addView(endTime);form.addView(duration);form.addView(place);form.addView(note);
+        showEntryForm("新建日程",form,"日程已保存",()->{
+                if(title.getText().toString().trim().isEmpty()){showEntryError(title,"请填写日程名称");return null;}
                 if(!end.after(start)){Toast.makeText(this,"结束时间必须晚于开始时间",Toast.LENGTH_LONG).show();return null;}
+                if(tooLong(title,200)||tooLong(place,200)||tooLong(note,2000))return null;
                 JSONObject p=basePayload("schedule.create");put(p,"title",title.getText().toString());put(p,"place",place.getText().toString());put(p,"note",note.getText().toString());put(p,"startAt",iso(start.getTime()));put(p,"endAt",iso(end.getTime()));return p;
-            };
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{JSONObject p=values.create();if(p!=null)saveDraft(p,dialog);});
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{JSONObject p=values.create();if(p!=null)submit(p,"日程已保存",dialog::dismiss);});
-        });dialog.show();
+            });
     }
 
     private String draftCountLabel() {
@@ -2050,7 +2153,7 @@ public class MainActivity extends AppCompatActivity {
         } catch(Exception error){Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private void showDrafts() {
-        if(draftSheet!=null||workSheet!=null||aiSheet!=null||taskSheet!=null||lifeDataSheet!=null||managementSheet!=null||nutritionSheet!=null||saving||bindingChanging)return;
+        if(draftSheet!=null||workSheet!=null||aiSheet!=null||taskSheet!=null||lifeDataSheet!=null||managementSheet!=null||contentSheet!=null||nutritionSheet!=null||saving||bindingChanging)return;
         if(drafts==null||activeDraftScope.isEmpty()){Toast.makeText(this,"请先完成一次工作台登录，再使用账号隔离的本机草稿。",Toast.LENGTH_LONG).show();return;}
         final String scope=activeDraftScope;
         draftSheet=new NativeDraftSheet(this,mobileApi,baseUrl,drafts,new NativeDraftSheet.Host(){
@@ -2065,7 +2168,7 @@ public class MainActivity extends AppCompatActivity {
         });draftSheet.show();
     }
     private void showWork() {
-        if(workSheet!=null||draftSheet!=null||aiSheet!=null||taskSheet!=null||lifeDataSheet!=null||managementSheet!=null||nutritionSheet!=null||saving||syncing||bindingChanging)return;
+        if(workSheet!=null||draftSheet!=null||aiSheet!=null||taskSheet!=null||lifeDataSheet!=null||managementSheet!=null||contentSheet!=null||nutritionSheet!=null||saving||syncing||bindingChanging)return;
         if(!bridgeReady||data==null||activeDraftScope.isEmpty()){showAuth();return;}
         workSheet=new NativeWorkSheet(this,mobileApi,baseUrl,activeDraftScope,new NativeWorkSheet.Host(){
             @Override public boolean writesBlocked(){return saveOutcomeUnknown||saving||bindingChanging;}
@@ -2078,13 +2181,10 @@ public class MainActivity extends AppCompatActivity {
     private View scrollForm(LinearLayout form) {
         ScrollView scroll = new ScrollView(this); scroll.addView(form); return scroll;
     }
-    private void pickDateTime(Calendar value, Button target, Runnable changed) {
+    private void pickDateTime(Calendar value, Runnable changed) {
         DatePickerDialog dateDialog = new DatePickerDialog(this, (DatePicker view, int year, int month, int day) -> {
-            value.set(year, month, day);
             TimePickerDialog timeDialog = new TimePickerDialog(this, (TimePicker timeView, int hour, int minute) -> {
-                value.set(Calendar.HOUR_OF_DAY, hour);
-                value.set(Calendar.MINUTE, minute);
-                target.setText(scheduleLabel(value));
+                value.set(year, month, day, hour, minute, 0);
                 changed.run();
             }, value.get(Calendar.HOUR_OF_DAY), value.get(Calendar.MINUTE), true);
             timeDialog.show();
@@ -2095,7 +2195,7 @@ public class MainActivity extends AppCompatActivity {
     private String scheduleLabel(Calendar value) {
         SimpleDateFormat format = new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA);
         format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
-        return format.format(value.getTime()) + "（北京时间）";
+        return format.format(value.getTime());
     }
 
     private JSONObject basePayload(String action) {
@@ -2122,6 +2222,17 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         final String receiptScope = activeDraftScope;
+        JSONObject currentUser = data == null ? null : data.optJSONObject("user");
+        String expected = currentUser == null ? "" : currentUser.optString("email");
+        if (expected.isEmpty() || !receiptScope.equals(WorkbenchOperationPolicy.scope(baseUrl, expected))) {
+            showAuth();
+            return;
+        }
+        try { payload.put("expectedAccount", expected); }
+        catch (org.json.JSONException ex) {
+            Toast.makeText(this, "没有确认当前账号，未提交。", Toast.LENGTH_LONG).show();
+            return;
+        }
         lastWriteRejectedScope = "";
         saving = true;
         syncLabel.setText("正在保存");
@@ -2202,6 +2313,8 @@ public class MainActivity extends AppCompatActivity {
                     if (taskSheet != null) taskSheet.close();
                     if (lifeDataSheet != null) lifeDataSheet.close();
                     if (managementSheet != null) managementSheet.close();
+                    if (deskSheet != null) deskSheet.close();
+                    if (contentSheet != null) contentSheet.close();
                     dismissReminderEditor();
                     lastWriteRejectedScope = "";
                     resetScheduleFilters();
@@ -2223,6 +2336,7 @@ public class MainActivity extends AppCompatActivity {
                 connectionDiagnosticState = "ready";
                 CookieManager.getInstance().flush();
                 syncLabel.setText(saveOutcomeUnknown ? "结果待核实" : "已同步");
+                if (draftSheet != null) draftSheet.connectionUpdated();
                 closeAuth();
                 selectTab(tab);
                 openPendingReminder(snapshot);
@@ -2306,10 +2420,61 @@ public class MainActivity extends AppCompatActivity {
         getSharedPreferences("native_workbench", MODE_PRIVATE).edit().putBoolean("save_outcome_unknown", value).apply();
     }
 
+    private void refreshAfterSheet(String scope) {
+        root.post(() -> {
+            if (isDestroyed() || isFinishing() || bindingChanging || !bridgeReady || !homeReadSucceeded
+                || !scope.equals(activeDraftScope) || contentSheet != null || deskSheet != null
+                || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+            sync();
+        });
+    }
+
+    private void showDesk(String area) {
+        if(saving || syncing || bindingChanging || deskSheet!=null || !bridgeReady || data==null || activeDraftScope.isEmpty())return;
+        if(!homeReadSucceeded){sync();Toast.makeText(this,"请先同步最新的工作台。",Toast.LENGTH_SHORT).show();return;}
+        JSONObject user=data.optJSONObject("user");
+        final String email=user==null?"":user.optString("email"), scope=activeDraftScope;
+        if(!scope.equals(WorkbenchOperationPolicy.scope(baseUrl,email))){showAuth();return;}
+        deskSheet=new NativeDeskSheet(this,mobileApi,fileTransfer,baseUrl,email,scope,area,new NativeDeskSheet.Host(){
+            @Override public boolean active(){return bridgeReady && homeReadSucceeded && !bindingChanging && scope.equals(activeDraftScope);}
+            @Override public boolean blocked(){return saving||syncing||saveOutcomeUnknown||bindingChanging;}
+            private boolean changed;
+            @Override public void saved(){changed=true;recordSyncReceipt(scope);}
+            @Override public void photo(NativeNutritionPhotoPicker.Callback cb){nutritionPhotoPicker.pick(false,cb);}
+            @Override public void login(){homeReadSucceeded=false;invalidateLocalReminders();showAuth();}
+            @Override public void closed(){deskSheet=null;if(changed)refreshAfterSheet(scope);}
+        });
+        deskSheet.show();
+    }
+
+    private void showContent(String mode) {
+        if (!"photos".equals(mode) && !"tables".equals(mode)) return;
+        if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null || aiSheet != null ||
+            nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null) return;
+        if (!bridgeReady || data == null || activeDraftScope.isEmpty()) { showAuth(); return; }
+        if (!homeReadSucceeded) { sync(); Toast.makeText(this, "先重新读取工作台，再打开内容页面。", Toast.LENGTH_SHORT).show(); return; }
+        final String scope = activeDraftScope;
+        contentSheet = new NativeContentSheet(this, mobileApi, baseUrl, mode, new NativeContentSheet.Host() {
+            @Override public String accountScope() { return activeDraftScope; }
+            @Override public boolean readsAllowed() { return bridgeReady && homeReadSucceeded && !saving && !syncing && !bindingChanging && scope.equals(activeDraftScope); }
+            @Override public boolean writesBlocked() { return saveOutcomeUnknown || saving || bindingChanging; }
+            private boolean changed;
+            @Override public void onSaved() { changed = true; recordSyncReceipt(scope); }
+            @Override public void onAuthRequired() {
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
+                homeReadSucceeded = false; invalidateLocalReminders(); showAuth();
+            }
+            @Override public void onClosed() { contentSheet = null; if (changed) refreshAfterSheet(scope); }
+            @Override public void pickPhoto(boolean camera, NativeNutritionPhotoPicker.Callback callback) { nutritionPhotoPicker.pick(camera, callback); }
+        });
+        contentSheet.show();
+    }
+
     private void showManagement(String section) {
         if (!WorkbenchManagementPolicy.section(section)) return;
         if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null || aiSheet != null ||
-            nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null) return;
+            nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null) return;
         if (!bridgeReady || data == null || activeDraftScope.isEmpty()) { showAuth(); return; }
         if (!homeReadSucceeded) {
             sync(); Toast.makeText(this, "先重新读取工作台，成功后再打开管理页面。", Toast.LENGTH_SHORT).show(); return;
@@ -2324,11 +2489,15 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onSaved() { recordSyncReceipt(scope); }
             @Override public void onAuthRequired() {
                 if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
                 homeReadSucceeded = false; invalidateLocalReminders(); showAuth();
             }
             @Override public void onClosed() { managementSheet = null; }
             @Override public void onNavigate(String nextSection) {
                 if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
                 showManagement(nextSection);
             }
         });
@@ -2337,7 +2506,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showLifeData(String kind) {
         if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null ||
-            aiSheet != null || nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null) return;
+            aiSheet != null || nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null) return;
         if (!bridgeReady || data == null || activeDraftScope.isEmpty()) { showAuth(); return; }
         if (!homeReadSucceeded) {
             sync(); Toast.makeText(this, "先重新读取工作台，成功后再打开数据页面。", Toast.LENGTH_SHORT).show(); return;
@@ -2353,12 +2522,14 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onAuthRequired() {
                 if (lifeDataSheet != null) lifeDataSheet.close();
                 if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
                 homeReadSucceeded = false; invalidateLocalReminders(); showAuth();
             }
             @Override public void onClosed() { lifeDataSheet = null; }
             @Override public void onManage(String section) {
                 if (lifeDataSheet != null) lifeDataSheet.close();
-                showManagement(section);
+                if("ledgerTools".equals(section)||"history".equals(section))showDesk(section);else showManagement(section);
             }
         });
         lifeDataSheet.show();
@@ -2366,7 +2537,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showTasks() {
         if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null ||
-            aiSheet != null || nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null) return;
+            aiSheet != null || nutritionSheet != null || weekSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null) return;
         if (!bridgeReady || data == null || activeDraftScope.isEmpty()) { showAuth(); return; }
         if (!homeReadSucceeded) {
             sync(); Toast.makeText(this, "先重新读取工作台，成功后再打开任务中心。", Toast.LENGTH_SHORT).show(); return;
@@ -2384,6 +2555,8 @@ public class MainActivity extends AppCompatActivity {
                 if (taskSheet != null) taskSheet.close();
                 if (lifeDataSheet != null) lifeDataSheet.close();
                 if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
                 homeReadSucceeded = false; invalidateLocalReminders(); showAuth();
             }
             @Override public void onClosed() { taskSheet = null; }
@@ -2392,7 +2565,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showNutrition() {
-        if (saving || syncing || bindingChanging || taskSheet != null || lifeDataSheet != null || managementSheet != null || workSheet != null || draftSheet != null || aiSheet != null) {
+        if (saving || syncing || bindingChanging || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null || workSheet != null || draftSheet != null || aiSheet != null) {
             Toast.makeText(this, "请先结束当前连接、保存或 AI 页面。", Toast.LENGTH_SHORT).show(); return;
         }
         if (!bridgeReady || data == null) { showAuth(); return; }
@@ -2412,7 +2585,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showWeek() {
         if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null
-            || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || nutritionSheet != null) {
+            || aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null || nutritionSheet != null) {
             Toast.makeText(this, "请先等待当前连接或关闭其他页面。", Toast.LENGTH_SHORT).show(); return;
         }
         if (weekSheet != null) return;
@@ -2432,6 +2605,8 @@ public class MainActivity extends AppCompatActivity {
                 if (taskSheet != null) taskSheet.close();
                 if (lifeDataSheet != null) lifeDataSheet.close();
                 if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
                 homeReadSucceeded = false; invalidateLocalReminders(); showAuth();
             }
             @Override public void onClosed() { weekSheet = null; }
@@ -2442,7 +2617,7 @@ public class MainActivity extends AppCompatActivity {
     private void showAi() {
         if (saving || syncing || bindingChanging || workSheet != null || draftSheet != null) { Toast.makeText(this, "请先等待当前连接或保存完成。", Toast.LENGTH_SHORT).show(); return; }
         if (!bridgeReady || data == null) { showAuth(); return; }
-        if (aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || nutritionSheet != null || weekSheet != null) return;
+        if (aiSheet != null || taskSheet != null || lifeDataSheet != null || managementSheet != null || deskSheet != null || contentSheet != null || nutritionSheet != null || weekSheet != null) return;
         final String scope=activeDraftScope;
         aiSheet = new NativeAiSheet(this, mobileApi, new NativeAiSheet.Host() {
             @Override public boolean writesBlocked() { return saveOutcomeUnknown || saving || syncing || bindingChanging
@@ -2454,6 +2629,8 @@ public class MainActivity extends AppCompatActivity {
                 if (taskSheet != null) taskSheet.close();
                 if (lifeDataSheet != null) lifeDataSheet.close();
                 if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
                 homeReadSucceeded=false;invalidateLocalReminders();showAuth();
             }
             @Override public void onSaved() { recordSyncReceipt(scope);sync(); }
@@ -2573,6 +2750,8 @@ public class MainActivity extends AppCompatActivity {
         if (taskSheet != null) taskSheet.close();
         if (lifeDataSheet != null) lifeDataSheet.close();
         if (managementSheet != null) managementSheet.close();
+        if (deskSheet != null) deskSheet.close();
+        if (contentSheet != null) contentSheet.close();
         bridgeReady = false; mobileApi.close();
         if (authWebView != null) {
             authWebView.stopLoading(); detach(authWebView); authWebView.destroy(); authWebView = null;
@@ -2598,15 +2777,24 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void revealAuthorization() {
+        View cover = root.findViewWithTag("connect-cover");
+        if (cover != null) detach(cover);
+    }
+
+    // The in-app login and origin-checked message bridge require JavaScript. Local file access
+    // and mixed content are disabled. Only the configured HTTPS origin has a message listener.
     @SuppressLint("SetJavaScriptEnabled")
     private void showAuth() {
         if (weekSheet != null) weekSheet.close();
         if (taskSheet != null) taskSheet.close();
         if (lifeDataSheet != null) lifeDataSheet.close();
         if (managementSheet != null) managementSheet.close();
+        if (deskSheet != null) deskSheet.close();
+        if (contentSheet != null) contentSheet.close();
         if (bindingChanging) return;
         if (baseUrl.isEmpty()) { showBindingWelcome(); return; }
-        if (root.findViewWithTag("auth-overlay") != null) return;
+        if (root.findViewWithTag("auth-overlay") != null) { revealAuthorization(); return; }
         connectionDiagnosticState = "authorization";
         bridgeReady = false;
         if (saving) return;
@@ -2661,10 +2849,13 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(MainActivity.this, "只允许安全的 HTTPS 授权页面。", Toast.LENGTH_LONG).show(); return true;
                 }
                 @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                    if (!(baseUrl + "/mobile-connect").equals(url)) revealAuthorization();
                     if (weekSheet != null) weekSheet.close();
                     if (taskSheet != null) taskSheet.close();
                     if (lifeDataSheet != null) lifeDataSheet.close();
                     if (managementSheet != null) managementSheet.close();
+                    if (deskSheet != null) deskSheet.close();
+                    if (contentSheet != null) contentSheet.close();
                     connectionDiagnosticState = "authorization";
                     bridgeReady = false; mobileApi.cancelPending();
                 }
@@ -2678,6 +2869,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                     if (request.isForMainFrame()) {
+                        revealAuthorization();
                         connectionDiagnosticState = "page-load-failed";
                         bridgeReady = false; syncLabel.setText("连接失败");
                         Toast.makeText(MainActivity.this, "授权页面未加载成功，请检查网络后重新加载。", Toast.LENGTH_LONG).show();
@@ -2690,6 +2882,21 @@ public class MainActivity extends AppCompatActivity {
         authWebView.setVisibility(View.VISIBLE);
         shell.addView(authWebView, new LinearLayout.LayoutParams(-1, 0, 1));
         overlay.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+        if (!activeDraftScope.isEmpty() && data == null) {
+            LinearLayout cover = NativeUi.column(this);
+            cover.setTag("connect-cover");
+            cover.setBackgroundColor(NativeUi.PAPER);
+            cover.setGravity(Gravity.CENTER);
+            cover.setClickable(true);
+            cover.addView(text("日常屿", 27, GREEN));
+            TextView connecting = text("正在连接工作台…", 15, MUTED);
+            connecting.setPadding(0,dp(10),0,dp(22));
+            cover.addView(connecting);
+            cover.addView(new android.widget.ProgressBar(this),new LinearLayout.LayoutParams(dp(32),dp(32)));
+            overlay.addView(cover, new FrameLayout.LayoutParams(-1,-1));
+            cover.postDelayed(() -> detach(cover),1300);
+            cover.setOnClickListener(v -> detach(cover));
+        }
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         authWebView.loadUrl(baseUrl + "/mobile-connect");
     }
@@ -2765,10 +2972,14 @@ public class MainActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume(); clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick);
-        if (data != null && bridgeReady && !saving && reminderDialog == null && (aiSheet == null || !aiSheet.isBusy())
-            && taskSheet == null && (nutritionSheet == null || !nutritionSheet.isBusy())) sync();
+        // A picker or external camera may resume the activity before the selected image is decoded.
+        if (data != null && bridgeReady && !saving && !bindingChanging && reminderDialog == null
+            && aiSheet == null && taskSheet == null && nutritionSheet == null && contentSheet == null
+            && deskSheet == null && lifeDataSheet == null && managementSheet == null
+            && weekSheet == null && draftSheet == null && workSheet == null) sync();
     }
     @Override protected void onPause() {
+        if (deskSheet != null) deskSheet.background();
         clockHandler.removeCallbacks(clockTick); super.onPause();
     }
     @Override protected void onDestroy() {
@@ -2785,6 +2996,8 @@ public class MainActivity extends AppCompatActivity {
         if (taskSheet != null) taskSheet.close();
         if (lifeDataSheet != null) lifeDataSheet.close();
         if (managementSheet != null) managementSheet.close();
+        if (deskSheet != null) deskSheet.close();
+        if (contentSheet != null) contentSheet.close();
         if (bindingConfirmation != null && bindingConfirmation.isShowing()) bindingConfirmation.dismiss();
         if (bindingDialog != null && bindingDialog.isShowing()) bindingDialog.dismiss();
         if (updateDialog != null && updateDialog.isShowing()) updateDialog.dismiss();
@@ -2792,6 +3005,7 @@ public class MainActivity extends AppCompatActivity {
         if (updateChecker != null) updateChecker.close();
         if (mobileApi != null) mobileApi.close();
         if (authWebView != null) authWebView.destroy();
+        if (fileTransfer != null) fileTransfer.destroy();
         super.onDestroy();
     }
 }

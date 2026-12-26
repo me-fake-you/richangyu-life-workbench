@@ -1,3 +1,4 @@
+import { attachmentHeaders } from "../../../../../lib/attachment-response";
 import { ensureFinanceSchema } from "../../../../../lib/finance-store";
 import { getLifeBindings } from "../../../../../lib/life-store";
 
@@ -22,15 +23,7 @@ export async function GET(
     if (!document) return new Response("Not found", { status: 404 });
     const object = await MEDIA.get(document.object_key);
     if (!object) return new Response("Not found", { status: 404 });
-    return new Response(object.body, {
-      headers: {
-        "content-type": document.content_type,
-        "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(
-          document.filename,
-        )}`,
-        "cache-control": "private, max-age=3600",
-      },
-    });
+    return new Response(object.body, { headers: attachmentHeaders(document.filename,document.content_type) });
   } catch {
     return new Response("Not found", { status: 404 });
   }

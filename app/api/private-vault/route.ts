@@ -1,20 +1,29 @@
+import { getChatGPTUser } from "../../chatgpt-auth";
 import { ensureAdvancedSchema } from "../../../lib/advanced-store";
 import { getLifeBindings } from "../../../lib/life-store";
 import {
   getVaultSettings,
   isPrivateVaultUnlocked,
   lockedCookie,
-  setVaultPin,
+  guardedVaultLogin,
   unlockedCookie,
-  verifyVaultPin,
+
 } from "../../../lib/private-vault";
 
-function pin(value: unknown) {
-  return String(value ?? "").trim().slice(0, 20);
+async function currentUser(request:Request) {
+   const origin=request.headers.get("origin");
+   if(request.headers.get("sec-fetch-site")==="cross-site"||((origin!==null||request.method!=="GET")&&origin!==new URL(request.url).origin))return null;
+   return getChatGPTUser();
+ }
+
+ function pin(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 export async function GET(request: Request) {
   try {
+    const user=await currentUser(request);
+    if(!user)return Response.json({error:"请重新登录。"},{status:403});
     await ensureAdvancedSchema();
     const { DB } = getLifeBindings();
     const settings = await getVaultSettings(DB);
@@ -24,7 +33,7 @@ export async function GET(request: Request) {
         ? await isPrivateVaultUnlocked(request, DB)
         : false,
       lockTimeoutMinutes: settings?.lock_timeout_minutes ?? 30,
-    });
+    },{headers:{"cache-control":"private, no-store"}});
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "读取私密空间失败。" },
@@ -35,49 +44,40 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const user=await currentUser(request);
+    if(!user)return Response.json({error:"请重新登录。"},{status:403});
     await ensureAdvancedSchema();
     const { DB } = getLifeBindings();
     const body = (await request.json()) as Record<string, unknown>;
     const action = String(body.action ?? "unlock");
-    const current = await getVaultSettings(DB);
-    if (action === "setup") {
-      if (current) {
-        return Response.json(
-          { error: "私密空间已经设置密码，请先解锁后再修改。" },
-          { status: 409 },
-        );
-      }
-      await setVaultPin(
-        DB,
-        pin(body.pin),
-        Number(body.lockTimeoutMinutes) || 30,
-      );
-    }
-    const verified = await verifyVaultPin(DB, pin(body.pin));
-    if (!verified) {
-      return Response.json({ error: "独立密码不正确。" }, { status: 401 });
-    }
-    return new Response(
+    if(action!=="unlock"&&action!=="setup")return Response.json({error:"操作无效。"},{status:422});
+     const result=await guardedVaultLogin(DB,request.headers.get("oai-authenticated-user-id")||user.email,pin(body.pin),action==="setup");
+     if(result.status!==200)return Response.json({error:result.error},{status:result.status});
+     const {verified}=result;
+     return new Response(
       JSON.stringify({ configured: true, unlocked: true }),
       {
         headers: {
           "content-type": "application/json; charset=utf-8",
+          "cache-control":"private, no-store",
           "set-cookie": await unlockedCookie(
             verified,
+            request.headers.get("oai-authenticated-user-id") || user.email,
             new URL(request.url).protocol === "https:",
           ),
         },
       },
     );
-  } catch (error) {
+  } catch {
     return Response.json(
-      { error: error instanceof Error ? error.message : "私密空间解锁失败。" },
+      { error: "私密空间暂时无法解锁，请检查连接后重试。" },
       { status: 500 },
     );
   }
 }
 
 export async function DELETE(request: Request) {
+  if(!await currentUser(request))return Response.json({error:"请重新登录。"},{status:403});
   const reset = new URL(request.url).searchParams.get("reset") === "true";
   if (reset) {
     await ensureAdvancedSchema();

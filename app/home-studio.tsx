@@ -1,9 +1,11 @@
 "use client";
 
+import Image from "next/image";
+
 import {
   ArrowDownLeft, ArrowRight, BookOpen, CalendarClock, CalendarDays,
-  Check, CheckCheck, ChevronLeft, ChevronRight, Circle, Focus,
-  Inbox, Leaf, ListChecks, LoaderCircle, MoreHorizontal, Pause,
+  Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Circle, Focus,
+  Inbox, Leaf, ListChecks, LoaderCircle, Pause,
   PencilLine, Play, Plus, RefreshCw, Sparkles, X,
 } from "lucide-react";
 import {
@@ -36,6 +38,7 @@ type Props = {
   focusClock: FocusClockController;
   onRecord: () => void;
   onSchedule: (date?: Date) => void;
+  onOpenDay: (date: Date) => void;
   onInbox: () => void;
   onCommand: () => void;
   onEdit: (id: string) => void;
@@ -43,6 +46,7 @@ type Props = {
   onReload: () => Promise<void>;
   onNotice: (message: string) => void;
   dashboard: ReactNode;
+  installPrompt?: ReactNode;
 };
 const time = (value: string) => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
@@ -65,7 +69,9 @@ async function taskRequest(action: string, payload: Record<string, unknown>) {
 
 export function HomeStudio(props: Props) {
   const { today, events, schedules, inboxCount, focusClock, onNotice, onReload } = props;
-  const [selected, setSelected] = useState(() => new Date(today));
+  const [pickedDate, setPickedDate] = useState<Date | null>(null);
+  const selected = pickedDate ?? today;
+  const setSelected = (date: Date) => setPickedDate(localDay(date) === localDay(today) ? null : date);
   const [tasks, setTasks] = useState<TaskData>({ tasks: [], sessions: [] });
   const [taskLoading, setTaskLoading] = useState(true);
   const [taskError, setTaskError] = useState("");
@@ -112,6 +118,18 @@ export function HomeStudio(props: Props) {
     .reduce((sum, item) => sum + Number(item.minutes), 0);
   const completed = dailyTasks.filter(item => item.status === "已完成").length;
   const next = shownSchedules.find(item => item.status !== "已完成" && new Date(item.endAt) > today);
+  const remainingTasks = sortHomeTasks(dailyTasks.filter(item => item.status !== "已完成"));
+  const highlight = next ?? (!isToday ? shownSchedules[0] : undefined);
+  const running = highlight && isToday && new Date(highlight.startAt) <= today;
+  const hour = today.getHours();
+  const greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+  const shortDate = new Intl.DateTimeFormat("zh-CN", { month:"long", day:"numeric", weekday:"long" }).format(selected);
+  const highlightLabel = highlight
+    ? running ? "进行中" : localDay(highlight.startAt) === day ? time(highlight.startAt) : "跨天"
+    : remainingTasks.length ? "待办" : shownSchedules.length ? "日程" : "安排";
+  const highlightTitle = highlight?.title ?? remainingTasks[0]?.title ?? (
+    shownSchedules.length ? "查看这一天的全部安排" : isToday ? "添加今天的第一项安排" : "给这一天添加安排"
+  );
   const trackedConflict = plan && planStart ? schedules.filter(item => item.status !== "已取消" && overlaps(
     new Date(planStart).toISOString(), new Date(new Date(planStart).getTime() + planMinutes * 60000).toISOString(), item.startAt, item.endAt,
   )) : [];
@@ -289,18 +307,22 @@ export function HomeStudio(props: Props) {
   return (
     <div className={`home-studio ${quiet ? "is-quiet" : ""} ${compact ? "is-compact" : ""}`}>
       <header className="studio-intro">
-        <div className="studio-welcome-copy"><span className="studio-eyebrow"><span /> 日常有序，生活有光</span>
-          <h1>{isToday ? "今天，过得从容一点。" : "把这一天，好好收藏。"}</h1>
-          <p>{new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(selected)}
-            <span>计划一点，记录一点，向前一点。</span></p>
+        <div className="studio-welcome-copy">
+          <time className="studio-dateline" dateTime={day}>{isToday ? shortDate : selected.getFullYear()+"年"}</time>
+          <h1>{isToday ? greeting : shortDate}</h1>
           <div className="studio-day-summary" aria-label="选中日期概览">
-            <button onClick={() => props.onView("tasks")}><ListChecks size={14} /><strong>{taskLoading ? "…" : taskError ? "—" : dailyTasks.filter(item => item.status !== "已完成").length}</strong>件待办</button>
-            <button onClick={() => props.onView("schedule")}><CalendarDays size={14} /><strong>{shownSchedules.length}</strong>项日程</button>
-            <button onClick={() => props.onView("timeline")}><PencilLine size={14} /><strong>{shownEvents.length}</strong>条记录</button>
+            <button onClick={() => props.onOpenDay(selected)}><CalendarDays size={15} /><strong>{shownSchedules.length}</strong>项日程</button>
+            <button onClick={() => props.onView("tasks")}><ListChecks size={15} /><strong>{taskLoading ? "…" : taskError ? "—" : remainingTasks.length}</strong>件待办</button>
+            <button onClick={() => props.onView("timeline")}><PencilLine size={15} /><strong>{shownEvents.length}</strong>条记录</button>
           </div>
-          <div className="studio-hero-actions"><button onClick={props.onRecord}><Plus size={15} />记录此刻</button><button onClick={() => props.onSchedule(selected)}><CalendarClock size={15} />安排时间<ArrowRight size={13} /></button></div>
         </div>
-        <StudioIsland />
+        <StudioIsland night={hour < 6 || hour >= 19} />
+        <button className="studio-next" onClick={() => {
+          if (highlight) props.onOpenDay(selected);
+          else if (remainingTasks.length) props.onView("tasks");
+          else if (shownSchedules.length) props.onOpenDay(selected);
+          else props.onSchedule(selected);
+        }}><span>{highlightLabel}</span><strong>{highlightTitle}</strong><ArrowRight size={17} /></button>
         <button className={`studio-quiet-toggle ${quiet ? "active" : ""}`} aria-pressed={quiet} onClick={() => {
           setQuiet(!quiet); try { window.localStorage.setItem("richangyu-home-quiet", String(!quiet)); } catch { /* optional preference */ }
         }}><Focus size={17} />{quiet ? "完整工作台" : "专注视图"}</button>
@@ -312,6 +334,7 @@ export function HomeStudio(props: Props) {
         <button onClick={() => props.onView("nutrition")}><Leaf size={18} />热量与饮食</button>
         <button onClick={() => props.onView("tasks")}><ListChecks size={18} />任务中心</button>
         <button onClick={() => props.onView("sideHustle")}><Focus size={18} />兼职工时</button>
+        <button onClick={() => props.onView("photos")}><Camera size={18} />照片回忆</button>
       </nav>
       <section className="studio-week" aria-label="按周浏览工作台">
         <div className="studio-week-heading"><strong>{selected.getMonth() + 1} 月的日常</strong>
@@ -323,13 +346,17 @@ export function HomeStudio(props: Props) {
           const count = schedules.filter(item => item.status !== "已取消" && belongsToDay(item.startAt, item.endAt, date)).length;
           const records = events.filter(item => item.recordStatus !== "checkin_running" && localDay(item.happenedAt) === localDay(date)).length;
           return <button key={localDay(date)} className={`${day === localDay(date) ? "selected" : ""} ${localDay(today) === localDay(date) ? "today" : ""}`}
+            aria-label={localDay(date)+" 周"+weekdays[index]+"，"+count+"项安排，"+records+"条记录"}
+            aria-current={localDay(today) === localDay(date) ? "date" : undefined}
             aria-pressed={day === localDay(date)} onClick={() => { setSelected(date); setUndo(null); }}>
             <span>周{weekdays[index]}</span><strong>{date.getDate()}</strong>
-            <small>{count ? `${count} 项安排` : records ? `${records} 条记录` : "留白"}</small>
+            <small>{count ? `${count} 项安排` : records ? `${records} 条记录` : "—"}</small>
+            <i className="day-marks" aria-hidden="true">{count > 0 && <i />}{records > 0 && <i className="record" />}</i>
           </button>;
         })}</div>
       </section>
 
+      {props.installPrompt}
       <div className="studio-grid">
         <div className="studio-main">
           <form className="studio-panel studio-capture" onSubmit={saveCapture}>
@@ -356,12 +383,12 @@ export function HomeStudio(props: Props) {
           </form>
 
           <section className="studio-panel studio-tasks">
-            <PanelHeading icon={<ListChecks size={18} />} title="重要的事，逐件完成" label="DAILY PRIORITIES"
+            <PanelHeading icon={<ListChecks size={18} />} title="当天任务" label="DAILY PRIORITIES"
               action={<button onClick={() => props.onView("tasks")}>任务规划<ArrowRight size={14} /></button>} />
             <div className="studio-task-filters"><div className="studio-tabs">{([
               ["day", isToday ? "今天" : "当天"], ["all", "全部待办"], ["done", "已完成"],
             ] as const).map(([key, label]) => <button key={key} className={filter === key ? "active" : ""} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}</div>
-              <span>{taskLoading || taskError ? "进度未读到" : completed + " / " + dailyTasks.length + " 已完成"}</span></div>
+              <span>{taskLoading ? "正在读取" : taskError ? "进度未读到" : dailyTasks.length ? completed + " / " + dailyTasks.length + " 已完成" : "还没有任务"}</span></div>
             {undo && <div className="studio-undo" role="status"><CheckCheck size={15} />任务已完成<button disabled={Boolean(busy)} onClick={() => void perform("undo", async () => {
               await taskRequest("task.update", { id: undo.id, status: undo.status, todayRank: undo.rank }); setUndo(null); await loadTasks();
             })}>撤销</button></div>}
@@ -382,21 +409,21 @@ export function HomeStudio(props: Props) {
           </section>
 
           <section className="studio-panel studio-agenda">
-            <PanelHeading icon={<CalendarDays size={18} />} title={isToday ? "今天的时间，有了位置" : "这一天的时间安排"} label="YOUR DAILY AGENDA"
+            <PanelHeading icon={<CalendarDays size={18} />} title={isToday ? "今天的安排" : "这一天的安排"} label="YOUR DAILY AGENDA"
               action={<button onClick={() => props.onSchedule(selected)}><Plus size={14} />新建日程</button>} />
-            {shownSchedules.length ? <div className="studio-agenda-list">{shownSchedules.map(item => <button key={item.id} className={`studio-agenda-item ${item.status === "已完成" ? "done" : ""} ${item.id === next?.id && isToday ? "next" : ""}`} onClick={() => props.onView("schedule")}>
+            {shownSchedules.length ? <div className="studio-agenda-list">{shownSchedules.map(item => <button key={item.id} className={`studio-agenda-item ${item.status === "已完成" ? "done" : ""} ${item.id === next?.id && isToday ? "next" : ""}`} onClick={() => props.onOpenDay(selected)}>
               <time>{time(item.startAt)}<small>{time(item.endAt)}</small></time><span className="studio-agenda-line" />
               <span className="studio-agenda-copy"><strong>{item.title}</strong><small>{item.category}{item.place ? ` · ${item.place}` : ""}</small></span>
-              <em>{item.status === "已完成" ? <Check size={14} /> : item.id === next?.id && isToday ? "接下来" : item.status}</em>
+              <em>{item.status === "已完成" ? <Check size={14} /> : item.id === next?.id && isToday ? running ? "进行中" : "接下来" : item.status}</em>
             </button>)}</div> : <div className="studio-empty"><CalendarDays size={24} /><strong>为重要的事留一段时间</strong><p>课程、工作、出行，或者休息。</p><button onClick={() => props.onSchedule(selected)}>安排一个时间块<Plus size={14} /></button></div>}
           </section>
 
           <section className="studio-panel studio-journal">
-            <PanelHeading icon={<Leaf size={18} />} title="留下日常的痕迹" label="LIFE, AS IT HAPPENS"
+            <PanelHeading icon={<Leaf size={18} />} title="当天记录" label="LIFE, AS IT HAPPENS"
               action={<button onClick={() => props.onView("timeline")}>时间线<ArrowRight size={14} /></button>} />
             {shownEvents.length ? <div className="studio-journal-list"><StackedList>{shownEvents.slice(0, 5).map(item => <button key={item.id} onClick={() => props.onEdit(item.id)} className="studio-journal-item">
               <time>{time(item.happenedAt)}</time><div><small>{item.kind}<span>{item.mood}</span></small><strong>{item.title || item.content.split("\n")[0] || "生活记录"}</strong>
-                {item.title && <p>{item.content}</p>}</div>{item.photos[0] ? <img src={item.photos[0].url} alt={item.photos[0].filename || "生活照片"} loading="lazy" /> : <PencilLine size={15} />}
+                {item.title && <p>{item.content}</p>}</div>{item.photos[0] ? <Image unoptimized width={640} height={480} src={item.photos[0].url} alt={item.photos[0].filename || "生活照片"} loading="lazy" /> : <PencilLine size={15} />}
             </button>)}</StackedList></div> : <div className="studio-empty"><BookOpen size={24} /><strong>生活里的小事，也值得留下</strong><p>上方的记录框随时等着你。</p><button onClick={props.onRecord}>写下这一刻<PencilLine size={14} /></button></div>}
           </section>
         </div>
@@ -416,8 +443,8 @@ export function HomeStudio(props: Props) {
           </section>
 
           <section className="studio-panel studio-progress">
-            <PanelHeading icon={<Sparkles size={17} />} title="进展，慢慢看得见" label="SMALL STEPS COUNT" />
-            <div className="polish-progress-row"><ProgressOrbit completed={completed} total={dailyTasks.length} unavailable={taskLoading || Boolean(taskError)} /><div className="studio-progress-stats"><div><strong>{taskLoading || taskError ? "—" : completed}<small> / {dailyTasks.length}</small></strong><span>当天完成任务</span></div>
+            <PanelHeading icon={<Sparkles size={17} />} title="本日进展" label="SMALL STEPS COUNT" />
+            <div className="polish-progress-row"><ProgressOrbit completed={completed} total={dailyTasks.length} unavailable={taskLoading || Boolean(taskError)} /><div className="studio-progress-stats"><div><strong>{taskLoading || taskError ? "—" : completed}{!taskLoading && !taskError && dailyTasks.length > 0 && <small> / {dailyTasks.length}</small>}</strong><span>当天完成任务</span></div>
               <div><strong>{taskLoading || taskError ? "—" : dayFocus}<small> min</small></strong><span>当天专注投入</span></div></div></div>
             <div className="studio-progress-track"><span style={{ width: `${dailyTasks.length ? completed / dailyTasks.length * 100 : 0}%` }} /></div>
             <div className="studio-activity" aria-label="本周记录活跃度">{days.map((date, index) => {
@@ -464,4 +491,3 @@ function StudioModal({ title, children, onClose }: { title: string; children: Re
   return <dialog ref={ref} className="studio-modal" aria-label={title} onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}><header><h2>{title}</h2><button aria-label="关闭" onClick={onClose}><X size={18} /></button></header>{children}</dialog>;
 }
-

@@ -232,14 +232,14 @@ export function MobileInstallNudge({
     if (recentlyDismissed || !window.matchMedia("(max-width: 760px)").matches) {
       return;
     }
-    const timer = window.setTimeout(() => setVisible(true), 1800);
+    const timer = window.setTimeout(() => setVisible(true), 0);
     return () => window.clearTimeout(timer);
   }, [isStandalone]);
 
   if (!visible || isStandalone) return null;
 
   function dismiss() {
-    window.localStorage.setItem(installDismissedKey, String(Date.now()));
+    try { window.localStorage.setItem(installDismissedKey, String(Date.now())); } catch { /* Session only. */ }
     setVisible(false);
   }
 
@@ -251,7 +251,7 @@ export function MobileInstallNudge({
         <small>
           {isIos
             ? "Safari 点“分享”→“添加到主屏幕”"
-            : "全屏使用，并继续同步电脑端数据"}
+            : canInstall ? "安装网页快捷方式，同步电脑上的记录" : "查看安卓 App 和网页安装步骤"}
         </small>
       </div>
       {canInstall ? (

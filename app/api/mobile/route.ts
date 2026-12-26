@@ -52,29 +52,29 @@ export async function GET() {
       DB.prepare(
         `SELECT id, title, category, start_at, end_at, place, note, status
          FROM schedule_events
-         WHERE end_at >= datetime('now', '-1 day')
+         WHERE datetime(end_at) >= datetime('now', '-1 day')
          ORDER BY start_at ASC LIMIT 80`,
       ),
       DB.prepare(
         `SELECT COUNT(*) AS count FROM life_events
-         WHERE deleted_at IS NULL AND record_status != 'checkin_running'
-           AND date(happened_at) = date('now')`,
+         WHERE deleted_at IS NULL AND is_private=0 AND record_status != 'checkin_running'
+           AND date(happened_at, '+8 hours') = date('now', '+8 hours')`,
       ),
       DB.prepare(
         `SELECT COUNT(*) AS count FROM life_events
-         WHERE deleted_at IS NULL AND record_status != 'checkin_running'`,
+         WHERE deleted_at IS NULL AND is_private=0 AND record_status != 'checkin_running'`,
       ),
       DB.prepare("SELECT COUNT(*) AS count FROM inbox_items WHERE status != '已归档'"),
       DB.prepare(
         `SELECT id, title, content, kind, mood, happened_at, record_status
          FROM life_events
-         WHERE deleted_at IS NULL AND record_status = 'checkin_running'
+         WHERE deleted_at IS NULL AND is_private=0 AND record_status = 'checkin_running'
          ORDER BY happened_at DESC LIMIT 1`,
       ),
       DB.prepare(
         `SELECT id, title, content, kind, mood, happened_at, record_status
          FROM life_events
-         WHERE deleted_at IS NULL AND kind = '打卡'
+         WHERE deleted_at IS NULL AND is_private=0 AND kind = '打卡'
            AND record_status != 'checkin_running'
          ORDER BY happened_at DESC LIMIT 20`,
       ),
@@ -105,29 +105,55 @@ export async function GET() {
         status: row.status,
       })),
       serverTime: new Date().toISOString(),
-    });
-  } catch (error) {
+    },{headers:{"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
+  } catch {
     return Response.json(
-      { error: error instanceof Error ? error.message : "同步失败。" },
-      { status: 500 },
+      { error: "暂时无法同步，请检查网络并重试。" },
+      { status: 503, headers: { "cache-control": "private, no-store" } },
     );
   }
 }
 
 export async function POST(request: Request) {
   try {
+    if (request.headers.get("origin") !== new URL(request.url).origin ||
+        request.headers.get("sec-fetch-site") === "cross-site") {
+      return Response.json({error:"请从工作台内提交。"},{status:403});
+    }
     const user = await requireMobileUser();
     if (user instanceof Response) return user;
+    const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (type !== "application/json") {
+      return Response.json({error:"请使用 JSON 提交。"},{status:415});
+    }
+    if (Number(request.headers.get("content-length")) > 65536) {
+      return Response.json({error:"内容太长，请缩短后提交。"},{status:413});
+    }
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).length > 65536) {
+      return Response.json({error:"内容太长，请缩短后提交。"},{status:413});
+    }
+    let decoded: unknown;
+    try { decoded = JSON.parse(raw); } catch { decoded = null; }
+    if (!decoded || Array.isArray(decoded) || typeof decoded !== "object") {
+      return Response.json({error:"未能读取操作内容，请重新提交。"},{status:400});
+    }
+    const body = decoded as Record<string, unknown>;
+    if (typeof body.action !== "string" || body.action.length > 40 ||
+        Object.values(body).some(value => value !== null && typeof value === "object")) {
+      return Response.json({error:"操作格式不正确，请刷新后重试。"},{status:400});
+    }
+    if(body.expectedAccount!==undefined&&body.expectedAccount!==user.email)
+      return Response.json({error:"账号已经切换，请刷新。"},{status:409});
     await ensureAdvancedSchema();
     const { DB } = getLifeBindings();
-    const body = (await request.json()) as Record<string, unknown>;
     const action = text(body.action, 40);
     const deviceId = text(body.deviceId, 120);
 
     if (action === "checkin.start") {
       const running = await DB.prepare(
         `SELECT id FROM life_events
-         WHERE deleted_at IS NULL AND record_status = 'checkin_running'
+         WHERE deleted_at IS NULL AND is_private=0 AND record_status = 'checkin_running'
          ORDER BY happened_at DESC LIMIT 1`,
       ).first<{ id: string }>();
       if (running) return Response.json({ id: running.id, alreadyRunning: true });
@@ -135,12 +161,14 @@ export async function POST(request: Request) {
       const id = crypto.randomUUID();
       const title = text(body.title, 120) || "专注打卡";
       const startedAt = new Date().toISOString();
-      await DB.prepare(
+      const started=await DB.prepare(
         `INSERT INTO life_events
          (id, title, content, kind, mood, energy, tags, person, place, project,
           is_private, happened_at, record_status)
-         VALUES (?, ?, '', '打卡', '进行中', 3, '["手机打卡"]', '', '', '', 0, ?, 'checkin_running')`,
+         SELECT ?, ?, '', '打卡', '进行中', 3, '["手机打卡"]', '', '', '', 0, ?, 'checkin_running'
+         WHERE NOT EXISTS (SELECT 1 FROM life_events WHERE deleted_at IS NULL AND is_private=0 AND record_status='checkin_running')`,
       ).bind(id, title, startedAt).run();
+      if(!started.meta.changes)return Response.json({error:"已有进行中的打卡，请刷新。"},{status:409});
       const created = await readLifeEvent(DB, id);
       if (created) {
         await addLifeEventVersion(DB, created, { changeNote: "手机 App 开始打卡", deviceId });
@@ -160,11 +188,11 @@ export async function POST(request: Request) {
       const running = requestedId
         ? await DB.prepare(
             `SELECT id, title, happened_at FROM life_events
-             WHERE id = ? AND deleted_at IS NULL AND record_status = 'checkin_running'`,
+             WHERE id = ? AND is_private=0 AND deleted_at IS NULL AND record_status = 'checkin_running'`,
           ).bind(requestedId).first<{ id: string; title: string; happened_at: string }>()
         : await DB.prepare(
             `SELECT id, title, happened_at FROM life_events
-             WHERE deleted_at IS NULL AND record_status = 'checkin_running'
+             WHERE deleted_at IS NULL AND is_private=0 AND record_status = 'checkin_running'
              ORDER BY happened_at DESC LIMIT 1`,
           ).first<{ id: string; title: string; happened_at: string }>();
       if (!running) {
@@ -174,11 +202,12 @@ export async function POST(request: Request) {
       const duration = Math.max(1, Math.round((Date.now() - startedAt.getTime()) / 60000));
       const note = text(body.note, 1000);
       const content = `完成 ${duration} 分钟${note ? `。${note}` : "。"}`;
-      await DB.prepare(
+      const stopped=await DB.prepare(
         `UPDATE life_events
-         SET content = ?, mood = '完成', record_status = 'published', updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
+         SET content = ?, mood = '完成', record_status = 'published', revision=revision+1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND deleted_at IS NULL AND is_private=0 AND record_status='checkin_running'`,
       ).bind(content, running.id).run();
+      if(!stopped.meta.changes)return Response.json({error:"打卡已结束或已变化，请刷新。"},{status:409});
       const updated = await readLifeEvent(DB, running.id);
       if (updated) {
         await addLifeEventVersion(DB, updated, { changeNote: "手机 App 结束打卡", deviceId });
@@ -200,7 +229,9 @@ export async function POST(request: Request) {
         return Response.json({ error: "请填写记录内容。" }, { status: 400 });
       }
       const id = crypto.randomUUID();
-      const happenedAt = new Date(text(body.happenedAt) || Date.now()).toISOString();
+      const when = new Date(text(body.happenedAt) || Date.now());
+      if(!Number.isFinite(when.getTime()))return Response.json({error:"记录时间不正确。"},{status:422});
+      const happenedAt = when.toISOString();
       await DB.prepare(
         `INSERT INTO life_events
          (id, title, content, kind, mood, energy, tags, person, place, project,
@@ -237,7 +268,8 @@ export async function POST(request: Request) {
         return Response.json({ error: "请填写正确的日程名称和时间。" }, { status: 400 });
       }
       const id = crypto.randomUUID();
-      const endAt = end > start ? end : new Date(start.getTime() + 3600000);
+      if(end<=start)return Response.json({error:"结束时间要晚于开始时间。"},{status:422});
+      const endAt = end;
       await DB.batch([
         DB.prepare(
           `INSERT INTO schedule_events
@@ -276,10 +308,10 @@ export async function POST(request: Request) {
     }
 
     return Response.json({ error: "不支持的手机操作。" }, { status: 400 });
-  } catch (error) {
+  } catch {
     return Response.json(
-      { error: error instanceof Error ? error.message : "保存失败。" },
-      { status: 500 },
+      { error: "未能确认保存结果，请先同步核对，再决定是否重试。" },
+      { status: 503, headers: { "cache-control": "private, no-store" } },
     );
   }
 }
