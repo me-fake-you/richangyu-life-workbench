@@ -15,12 +15,13 @@
 
 ## 安卓 App 预览版
 
-[下载 1.8.25 预览版 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases/download/v1.8.25-preview/life-workbench-v1.8.25-preview.apk) · [版本说明和 SHA-256](https://github.com/me-fake-you/richangyu-life-workbench/releases/tag/v1.8.25-preview) · [所有发行版](https://github.com/me-fake-you/richangyu-life-workbench/releases)
+[下载 1.8.26 预览版 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases/download/v1.8.26-preview/life-workbench-v1.8.26-preview.apk) · [版本说明和 SHA-256](https://github.com/me-fake-you/richangyu-life-workbench/releases/tag/v1.8.26-preview) · [所有发行版](https://github.com/me-fake-you/richangyu-life-workbench/releases)
 
 1. 安卓手机用浏览器下载 APK。已有同签名的预览版，直接选择“更新”，保留本机草稿。签名冲突时请停止安装，避免卸载或清空数据。
 2. 首次启动时填写自己工作台的 HTTPS 根地址。只填域名和协议，去掉登录路径、参数与令牌。登录后等首页显示“已同步”。
-3. 以后点桌面的日常屿图标即可。首页“编辑”可重选最多六个常用入口，右上角“全部功能”可搜索。手机与网页要连到同一套工作台并用同一账号。
-4. 建议使用 Android 6 或更新版本。Android 5.1 无法加密保存新草稿和待提交内容。iPhone 可在 Safari 里选择“分享 → 添加到主屏幕”。
+3. 以后点桌面的“生活工作台 · 预览”图标即可。首页“编辑”可重选最多六个常用入口，右上角“全部功能”可搜索。手机与网页要连到同一套工作台并用同一账号。
+4. 若提示访问受限，请按登录页要求验证，或点“帮助”核对地址和权限。浏览器和 App 分别登录。遇到网站证书警告请停止连接。
+5. 建议使用 Android 6 或更新版本。Android 5.1 无法加密保存新草稿和待提交内容。iPhone 可在 Safari 里选择“分享 → 添加到主屏幕”。
 
 本版增加相册、基础表格、进阶账本、资讯、论文、岗位、回顾、私密空间和备份恢复。21 项手机入口，加上 1 项高级网页设置。功能范围见[安卓导航](./docs/ANDROID-FEATURE-NAVIGATION.md)。自部署需一并更新兼容的服务端代码。
 
@@ -317,7 +318,7 @@ npm run validate
 
 ## 项目状态
 
-网页源码版本为 `1.6.0`，安卓预览版本为 `1.8.25-preview`。网页在长期可靠性和简洁工作台基础上，加入六项快捷记录、可配置底部入口、相机/语音直达、离线重开、可见同步状态、手机通知设置、后台隐私锁定和按需加载。
+网页源码版本为 `1.6.0`，安卓预览版本为 `1.8.26-preview`。网页在长期可靠性和简洁工作台基础上，加入六项快捷记录、可配置底部入口、相机/语音直达、离线重开、可见同步状态、手机通知设置、后台隐私锁定和按需加载。
 
 下一阶段仍值得升级，但重点不应继续堆叠新模块，而应优先提高“长期真的敢用”的程度：
 

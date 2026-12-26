@@ -8,9 +8,11 @@ An open-source, privacy-first and self-hostable personal life operating system. 
 
 ## Android preview
 
-[Download the 1.8.25 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases/download/v1.8.25-preview/life-workbench-v1.8.25-preview.apk) · [Release notes and checksums](https://github.com/me-fake-you/richangyu-life-workbench/releases/tag/v1.8.25-preview) · [Phone acceptance guide](./docs/ANDROID-PHONE-ACCEPTANCE.md)
+[Download the 1.8.26 APK](https://github.com/me-fake-you/richangyu-life-workbench/releases/download/v1.8.26-preview/life-workbench-v1.8.26-preview.apk) · [Release notes and checksums](https://github.com/me-fake-you/richangyu-life-workbench/releases/tag/v1.8.26-preview) · [Phone acceptance guide](./docs/ANDROID-PHONE-ACCEPTANCE.md)
 
 Install over the previous preview from the same signing line. Keep local drafts intact. On first launch, enter your own trusted HTTPS workbench origin and sign in. Pin up to six actions or search the feature list. Android 6 or newer is recommended for encrypted local submissions.
+
+If access is limited, follow the sign-in page or tap Help to check the address and account permissions. Browser and app sessions are separate. Stop if certificate verification fails.
 
 The app includes albums, basic tables, task and goal management, finance tools, reading lists, reviews, a PIN-protected vault, and backup preview. Deploy the matching backend first. A public APK grants no access to a personal instance. Private deployments should stay owner-only. Physical-device testing and store submission remain pending.
 

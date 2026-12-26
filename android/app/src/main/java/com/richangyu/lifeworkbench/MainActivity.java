@@ -113,6 +113,10 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout nav;
     private TextView syncLabel;
     private WebView authWebView;
+    private NativeConnectionPanel authPanel;
+    private AlertDialog authHelp;
+    private String authDocument = "";
+    private int authNavigation;
     private JSONObject data;
     private String tab = "home";
     private String lastRenderedTab = "";
@@ -187,7 +191,8 @@ public class MainActivity extends AppCompatActivity {
             @Override public void handleOnBackPressed() {
                 View overlay = root.findViewWithTag("auth-overlay");
                 if (overlay != null) {
-                    if (authWebView != null && authWebView.canGoBack()) authWebView.goBack();
+                    if (authWebView != null && authPanel != null && !authPanel.state.stage().problem
+                            && authWebView.canGoBack()) authWebView.goBack();
                     else dismissAuth();
                 } else if (!"home".equals(tab)) {
                     selectTab("home");
@@ -1642,6 +1647,7 @@ public class MainActivity extends AppCompatActivity {
         new AlertDialog.Builder(this).setTitle("安装、登录与更新帮助")
             .setMessage("下载与安装\n请用手机浏览器打开官方发布页，下载 .apk 文件。微信内不能安装时，可选择在浏览器打开。若文件被加上 .1 后缀，仅在确认它是官方 APK 后恢复 .apk 扩展名；不要把其他文件改名安装。\n\n"
                 + "登录与使用\n首次填写自己的可信 HTTPS 工作台根地址。网页只用于授权，读取成功后进入原生打卡、记录、日程和 AI 页面。没有绑定或授权失败时，不会出现你的云端记录。\n\n"
+                + "连接遇到问题\n若提示访问受限，先查看页面要求，再点顶部“帮助”核对网址和权限。可单独在浏览器使用网页。遇到证书警告请停止连接，核对时间和网址。\n\n"
                 + "工作台与 App 更新\n云端保存成功的记录共用同一工作台。服务器功能能否同步取决于接口兼容；原生界面和安卓功能需要安装新版 APK，不会随网页自动更新。\n\n"
                 + "升级前保护数据\n先等待当前保存结束，核对云端记录。遇到签名冲突不要直接卸载，本机输入和草稿可能丢失。\n\n"
                 + "当前为预览版，尚未在应用商店正式上架，也未完成你的手机实测。仅为可信下载来源授权安装，不要关闭全局安全防护。")
@@ -2283,6 +2289,10 @@ public class MainActivity extends AppCompatActivity {
             int status = envelope.optInt("status");
             lastMobileHttpStatus = status;
             if (needsAuth(envelope)) {
+                if (authPanel != null) {
+                    authPanel.state.loginRequired();
+                    authPanel.render();
+                }
                 connectionDiagnosticState = "authorization-required";
                 syncLabel.setText("需要授权");
                 showAuth();
@@ -2293,6 +2303,7 @@ public class MainActivity extends AppCompatActivity {
                 syncLabel.setText("连接失败");
                 homeReadSucceeded = false;
                 homeConnectionMessage = responseError(envelope);
+                showAuthReadError();
                 if (data == null) showError(homeConnectionMessage);
                 else {
                     refreshSyncView();
@@ -2343,6 +2354,7 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception error) {
                 connectionDiagnosticState = "invalid-response";
                 syncLabel.setText("数据异常");
+                showAuthReadError();
                 showError("工作台返回的数据无法读取，请重新连接。");
             }
         });
@@ -2752,6 +2764,7 @@ public class MainActivity extends AppCompatActivity {
         if (managementSheet != null) managementSheet.close();
         if (deskSheet != null) deskSheet.close();
         if (contentSheet != null) contentSheet.close();
+        clearAuthPanel();
         bridgeReady = false; mobileApi.close();
         if (authWebView != null) {
             authWebView.stopLoading(); detach(authWebView); authWebView.destroy(); authWebView = null;
@@ -2804,28 +2817,6 @@ public class MainActivity extends AppCompatActivity {
         FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(Color.WHITE);
         overlay.setTag("auth-overlay");
-        LinearLayout shell = new LinearLayout(this);
-        shell.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout authHeader = new LinearLayout(this);
-        authHeader.setOrientation(LinearLayout.VERTICAL);
-        authHeader.setPadding(dp(20), dp(13), dp(20), dp(10));
-        TextView title = text("连接生活工作台", 19, INK);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        authHeader.addView(title);
-        authHeader.addView(text("仅此页用于授权，读取数据成功后进入原生页面。", 12, MUTED));
-        LinearLayout authActions = new LinearLayout(this);
-        Button cancel = secondaryButton("返回 App");
-        cancel.setOnClickListener(v -> dismissAuth());
-        authActions.addView(cancel, new LinearLayout.LayoutParams(0, dp(44), 1));
-        Button retry = secondaryButton("重新加载");
-        retry.setOnClickListener(v -> authWebView.loadUrl(baseUrl + "/mobile-connect"));
-        authActions.addView(retry, new LinearLayout.LayoutParams(0, dp(44), 1));
-        authHeader.addView(authActions);
-        authHeader.addView(diagnosticsButton());
-        authHeader.addView(privacyButton());
-        shell.addView(authHeader, new LinearLayout.LayoutParams(-1, -2));
-
         if (authWebView == null) {
             authWebView = new WebView(this);
             WebSettings settings = authWebView.getSettings();
@@ -2843,45 +2834,13 @@ public class MainActivity extends AppCompatActivity {
                 authWebView.destroy(); authWebView = null;
                 showError("系统网页组件过旧，无法建立安全连接。请更新 Android System WebView 或 Chrome 后重试。"); return;
             }
-            authWebView.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    if ("https".equalsIgnoreCase(request.getUrl().getScheme()) && request.getUrl().getUserInfo() == null) return false;
-                    Toast.makeText(MainActivity.this, "只允许安全的 HTTPS 授权页面。", Toast.LENGTH_LONG).show(); return true;
-                }
-                @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-                    if (!(baseUrl + "/mobile-connect").equals(url)) revealAuthorization();
-                    if (weekSheet != null) weekSheet.close();
-                    if (taskSheet != null) taskSheet.close();
-                    if (lifeDataSheet != null) lifeDataSheet.close();
-                    if (managementSheet != null) managementSheet.close();
-                    if (deskSheet != null) deskSheet.close();
-                    if (contentSheet != null) contentSheet.close();
-                    connectionDiagnosticState = "authorization";
-                    bridgeReady = false; mobileApi.cancelPending();
-                }
-                @Override public void onPageFinished(WebView view, String url) {
-                    Uri uri = Uri.parse(url);
-                    if (mobileApi.matchesOrigin(uri) && ("/mobile-connect".equals(uri.getPath())
-                        || "/".equals(uri.getPath()) || "".equals(uri.getPath()))) {
-                        bridgeReady = true;
-                        sync();
-                    }
-                }
-                @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                    if (request.isForMainFrame()) {
-                        revealAuthorization();
-                        connectionDiagnosticState = "page-load-failed";
-                        bridgeReady = false; syncLabel.setText("连接失败");
-                        Toast.makeText(MainActivity.this, "授权页面未加载成功，请检查网络后重新加载。", Toast.LENGTH_LONG).show();
-                    }
-                }
-            });
+            authWebView.setWebViewClient(authorizationClient());
         } else {
             detach(authWebView);
         }
-        authWebView.setVisibility(View.VISIBLE);
-        shell.addView(authWebView, new LinearLayout.LayoutParams(-1, 0, 1));
-        overlay.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+        authPanel = new NativeConnectionPanel(this, authWebView, this::dismissAuth, this::reloadAuthorization,
+            this::showAuthHelp, this::checkBinding, this::confirmOpenWorkbench);
+        overlay.addView(authPanel, new FrameLayout.LayoutParams(-1, -1));
         if (!activeDraftScope.isEmpty() && data == null) {
             LinearLayout cover = NativeUi.column(this);
             cover.setTag("connect-cover");
@@ -2898,10 +2857,202 @@ public class MainActivity extends AppCompatActivity {
             cover.setOnClickListener(v -> detach(cover));
         }
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
-        authWebView.loadUrl(baseUrl + "/mobile-connect");
+        reloadAuthorization();
+    }
+
+    private void reloadAuthorization() {
+        if (authPanel == null || authWebView == null || bindingChanging || saving || syncing) return;
+        bridgeReady = false;
+        authNavigation++;
+        authDocument = baseUrl + "/mobile-connect";
+        authPanel.state.start();
+        authPanel.render();
+        connectionDiagnosticState = "authorization";
+        syncLabel.setText("等待授权");
+        authWebView.loadUrl(authDocument);
+    }
+
+    private void showAuthReadError() {
+        if (authPanel == null) return;
+        authPanel.state.readFailed();
+        if (authPanel.state.stage().problem) {
+            revealAuthorization();
+            bridgeReady = false;
+            authPanel.render();
+        }
+    }
+
+    private void checkBinding() {
+        if (authPanel == null) return;
+        dismissAuth();
+        showBinding();
+    }
+
+    private void confirmOpenWorkbench() {
+        String origin = WorkbenchBindingPolicy.preparedOrigin(baseUrl);
+        if (authPanel == null || origin.isEmpty()
+            || authPanel.state.stage() == WorkbenchConnectionPolicy.Stage.CERTIFICATE) return;
+        new AlertDialog.Builder(this).setTitle("在浏览器打开工作台？")
+            .setMessage("将把工作台根地址交给系统浏览器。\n\n" + Uri.parse(origin).getHost()
+                + "\n\n可在网页上继续使用。浏览器与 App 需要分别登录，App 不会传递登录凭据。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("打开网页", (d,w) -> {
+                if (isFinishing() || isDestroyed() || !origin.equals(baseUrl) || authPanel == null
+                    || authPanel.state.stage() == WorkbenchConnectionPolicy.Stage.CERTIFICATE) return;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(origin)).addCategory(Intent.CATEGORY_BROWSABLE)); }
+                catch (ActivityNotFoundException | SecurityException error) {
+                    Toast.makeText(this, "无法打开网页，请检查系统浏览器。", Toast.LENGTH_LONG).show();
+                }
+            }).show();
+    }
+
+    private void showAuthHelp() {
+        if (authPanel == null || (authHelp != null && authHelp.isShowing())) return;
+        LinearLayout form = dialogForm();
+        form.addView(text(authPanel.state.stage().guidance(), 15, INK));
+        Button change = secondaryButton("核对工作台地址");
+        change.setOnClickListener(v -> { authHelp.dismiss(); checkBinding(); });
+        form.addView(change);
+        if (authPanel.state.stage() != WorkbenchConnectionPolicy.Stage.CERTIFICATE) {
+            Button web = secondaryButton("在浏览器查看工作台");
+            web.setOnClickListener(v -> { authHelp.dismiss(); confirmOpenWorkbench(); });
+            form.addView(web);
+        }
+        form.addView(diagnosticsButton());
+        form.addView(privacyButton());
+        authHelp = new AlertDialog.Builder(this).setTitle("连接帮助")
+            .setView(scrollForm(form)).setNegativeButton("关闭", null).show();
+    }
+
+    private void clearAuthPanel() {
+        authPanel = null;
+        authNavigation++;
+        authDocument = "";
+        if (authHelp != null && authHelp.isShowing()) authHelp.dismiss();
+        authHelp = null;
+    }
+
+    private boolean hasCurrentPanel(WebView view) {
+        return view == authWebView && authPanel != null && !isFinishing() && !isDestroyed();
+    }
+
+    private void updateAuthorizationStage() {
+        if (authPanel == null) return;
+        WorkbenchConnectionPolicy.Stage stage = authPanel.state.stage();
+        connectionDiagnosticState = stage.report;
+        authPanel.render();
+        if (stage == WorkbenchConnectionPolicy.Stage.LOADING) return;
+        revealAuthorization();
+        if (stage == WorkbenchConnectionPolicy.Stage.READING) return;
+        bridgeReady = false;
+        homeReadSucceeded = false;
+        syncLabel.setText(stage.problem ? "连接失败" : "需要授权");
+    }
+
+    // Some WebView builds deliver HTTP errors before onPageStarted, or omit them.
+    // Inspect only same-origin document metadata. No HTML, credentials or titles
+    // are returned to native code. The server still authenticates every API call.
+    private void checkLanding(WebView view, String url) {
+        final int navigation = authNavigation;
+        String check = "(()=>{try{if(location.origin!==" + JSONObject.quote(baseUrl) + ")return 0;"
+            + "const n=performance.getEntriesByType('navigation')[0];"
+            + "if(n&&n.responseStatus>=400&&n.responseStatus<600)return Number(n.responseStatus);"
+            + "if(/attention required|access denied|just a moment/i.test(document.title))return 403;"
+            + "if(location.pathname==='/mobile-connect'&&!location.search"
+            + "&&(document.title==='连接日常屿'||document.querySelector('meta[name=richangyu-mobile][content=\"1\"]')))return 200;"
+            + "if(location.pathname==='/'&&(document.title==='日常屿 · 生活工作台'"
+            + "||document.querySelector('link[rel=manifest][href=\"/manifest.webmanifest\"]')))return 200;"
+            + "return 401;}catch(e){return 0;}})()";
+        view.evaluateJavascript(check, result -> {
+            if (!hasCurrentPanel(view) || navigation != authNavigation || !url.equals(view.getUrl())) return;
+            int status = 0;
+            try { status = Integer.parseInt(result); }
+            catch (NumberFormatException ignored) { /* No usable page. */ }
+            boolean read = authPanel.state.checkedLanding(status);
+            updateAuthorizationStage();
+            if (read) {
+                bridgeReady = true;
+                sync();
+            }
+        });
+    }
+
+    private WebViewClient authorizationClient() {
+        return new WebViewClient() {
+            private boolean blockUrl(Uri uri) {
+                if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                    && uri.getUserInfo() == null) return false;
+                Toast.makeText(MainActivity.this, "只允许安全的 HTTPS 授权页面。", Toast.LENGTH_LONG).show();
+                return true;
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return blockUrl(request.getUrl());
+            }
+            @SuppressWarnings("deprecation")
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return blockUrl(Uri.parse(url));
+            }
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (view != authWebView || isFinishing() || isDestroyed()) return;
+                bridgeReady = false;
+                mobileApi.cancelPending();
+                if (!hasCurrentPanel(view)) return;
+                authNavigation++;
+                authDocument = url;
+                authPanel.state.start();
+                updateAuthorizationStage();
+                if (!(baseUrl + "/mobile-connect").equals(url)) revealAuthorization();
+                if (weekSheet != null) weekSheet.close();
+                if (taskSheet != null) taskSheet.close();
+                if (lifeDataSheet != null) lifeDataSheet.close();
+                if (managementSheet != null) managementSheet.close();
+                if (deskSheet != null) deskSheet.close();
+                if (contentSheet != null) contentSheet.close();
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                    android.webkit.WebResourceResponse response) {
+                if (!hasCurrentPanel(view) || !request.isForMainFrame()) return;
+                authPanel.state.response(response.getStatusCode());
+                updateAuthorizationStage();
+            }
+            @Override public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler,
+                    android.net.http.SslError error) {
+                handler.cancel();
+                if (hasCurrentPanel(view) && (error == null || error.getUrl() == null
+                    || error.getUrl().equals(authDocument) || error.getUrl().equals(view.getUrl()))) {
+                    authPanel.state.fail(true);
+                    updateAuthorizationStage();
+                }
+            }
+            private void failed(WebView view, int code) {
+                if (!hasCurrentPanel(view)) return;
+                authPanel.state.fail(code == ERROR_FAILED_SSL_HANDSHAKE);
+                updateAuthorizationStage();
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame() && Build.VERSION.SDK_INT >= 23) failed(view, error.getErrorCode());
+            }
+            @SuppressWarnings("deprecation")
+            @Override public void onReceivedError(WebView view, int code, String description, String url) {
+                if (Build.VERSION.SDK_INT < 23) failed(view, code);
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (!hasCurrentPanel(view) || url == null || !url.equals(view.getUrl())
+                        || authPanel.state.stage() != WorkbenchConnectionPolicy.Stage.LOADING) return;
+                Uri uri = Uri.parse(url);
+                if (mobileApi.matchesOrigin(uri) && ("/mobile-connect".equals(uri.getPath())
+                    || "/".equals(uri.getPath()) || "".equals(uri.getPath()))) {
+                    checkLanding(view, url);
+                } else {
+                    authPanel.state.finish(false);
+                    updateAuthorizationStage();
+                }
+            }
+        };
     }
 
     private void closeAuth() {
+        clearAuthPanel();
         if (authWebView == null) return;
         detach(authWebView);
         View overlay = root.findViewWithTag("auth-overlay");
@@ -2927,10 +3078,16 @@ public class MainActivity extends AppCompatActivity {
         mobileApi.request(payload, callback::complete);
     }
     private void dismissAuth() {
+        String reason = "尚未完成授权。点击重新连接，在 App 内完成登录后继续。";
+        if (authPanel != null && (authPanel.state.stage().problem
+                || authPanel.state.stage() == WorkbenchConnectionPolicy.Stage.LIMITED)) {
+            reason = authPanel.state.stage().guidance();
+        }
+        clearAuthPanel();
         bridgeReady = false;
         if (authWebView != null) authWebView.stopLoading();
         mobileApi.cancelPending(); closeAuth(); syncLabel.setText("未连接");
-        if (data == null) showError("尚未完成授权。点击重新连接，在 App 内完成登录后继续。");
+        if (data == null) showError(reason);
         else render();
     }
 
@@ -3003,6 +3160,7 @@ public class MainActivity extends AppCompatActivity {
         if (updateDialog != null && updateDialog.isShowing()) updateDialog.dismiss();
         if (diagnosticDialog != null && diagnosticDialog.isShowing()) diagnosticDialog.dismiss();
         if (updateChecker != null) updateChecker.close();
+        clearAuthPanel();
         if (mobileApi != null) mobileApi.close();
         if (authWebView != null) authWebView.destroy();
         if (fileTransfer != null) fileTransfer.destroy();

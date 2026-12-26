@@ -10,6 +10,8 @@ final class WorkbenchDiagnosticReport {
         StringBuilder report = header(version, sdk, "connection");
         field(report, "connectionState", oneOf(state, "unknown", "not-started", "needs-binding",
             "authorization", "webview-unavailable", "page-load-failed", "reading",
+            "certificate-error", "access-limited", "rate-limited", "address-unavailable",
+            "service-unavailable", "read-failed",
             "authorization-required", "no-http-result", "http-error", "invalid-response", "ready"));
         flag(report, "workbenchConfigured", bound);
         flag(report, "authorizationBridgeReady", bridgeReady);
