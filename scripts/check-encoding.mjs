@@ -33,14 +33,14 @@ async function sourceFiles() {
     return tracked.stdout.toString("utf8").split("\0").filter(Boolean);
   }
   const ignored = new Set([".git", "node_modules", ".next", ".vinext", "dist", "out", "outputs",
-    "work", ".wrangler", ".gradle", ".idea", ".cxx", "coverage", ".sites-runtime", ".yarn", ".openai"]);
+    "work", ".wrangler", ".gradle", ".idea", ".cxx", "coverage", ".sites-runtime", ".yarn"]);
   const files=[];
   async function walk(parent) {
     for (const entry of await readdir(parent||".",{withFileTypes:true})) {
       const path=join(parent,entry.name).replaceAll("\\","/");
       if (entry.isDirectory() && !ignored.has(entry.name) && !/^android\/(?:app\/)?build$/.test(path)) {
         await walk(path);
-      } else if(entry.isFile() && entry.name!=="next-env.d.ts" && entry.name!=="local.properties") {
+      } else if(entry.isFile() && path!==".openai/hosting.json" && entry.name!=="next-env.d.ts" && entry.name!=="local.properties") {
         files.push(path);
       }
     }
